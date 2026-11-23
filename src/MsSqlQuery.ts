@@ -1108,11 +1108,11 @@ export class MsSqlQuery<
   /********************************************************************************************************************
    * add
    * ******************************************************************************************************************/
+  add(value: AD): Promise<AR>;
+
   add(value: AD[]): Promise<AR[]>;
 
   add<TSelection extends Record<string, unknown>>(value: TypedQueryBuilder<TSelection>): Promise<AR[]>;
-
-  add(value: AD): Promise<AR>;
 
   add(value: AD | AD[] | TypedQueryBuilder<Record<string, unknown>>) {
     if (is(value, MsSqlSelectBase)) {

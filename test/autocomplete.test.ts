@@ -23,6 +23,12 @@ test.each(['../src/index', '../dist/index'])(
     drizzleMsSql({ server: 'localhost', options: { en/*mssqlOption*/ }, schema: { table199 } });
     // @ts-expect-error url과 직접 연결 정보는 함께 사용할 수 없다
     drizzleMsSql({ url: '', server: 'localhost', schema: { table199 } });
+    class InsertQuery extends (db.query(table199).constructor as typeof import('${entry}').MsSqlQuery<typeof table199>) {
+      check() {
+        // @ts-expect-error 자동완성용 미완성 속성
+        this.add({ na/*addCompletion*/ });
+      }
+    }
     const a = db.a.table199('a');
     db./*members*/s;
     db.a./*aliases*/table199;
@@ -664,6 +670,7 @@ test.each(['../src/index', '../dist/index'])(
         directNext: ['id', 'name', 'extra0', 'extra199'],
         members: ['columns', 'query', 'current', 'eq'],
         aliases: ['table0', 'table199'],
+        addCompletion: ['name'],
         columns: ['id', 'name'],
         nestedColumn: ['id', 'name', 'extra199'],
         thirdGroup: ['id', 'name', 'extra199'],

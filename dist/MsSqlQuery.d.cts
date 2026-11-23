@@ -189,9 +189,9 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
     /********************************************************************************************************************
      * add
      * ******************************************************************************************************************/
+    add(value: AD): Promise<AR>;
     add(value: AD[]): Promise<AR[]>;
     add<TSelection extends Record<string, unknown>>(value: TypedQueryBuilder<TSelection>): Promise<AR[]>;
-    add(value: AD): Promise<AR>;
     private executeInsertSelect;
     /********************************************************************************************************************
      * edit
