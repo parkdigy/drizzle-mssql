@@ -4,6 +4,21 @@ const users = mssqlTable('users', { id: int().notNull(), name: nvarchar({ length
 const db = drizzleMsSql({ url: '', schema: { users }, getTimestamp: () => new Date() });
 const u = db.a.users('u');
 
+test('페이지 범위와 그룹을 지정한 뒤 정렬을 다시 적용할 수 있다', () => {
+  const result = db.query(users).select(['id'])
+    .orderBy((q) => q.asc('id'))
+    .offset(0)
+    .fetch(10)
+    .groupBy((q) => [q.id])
+    .orderBy((q) => q.desc('id'))
+    .toSQL();
+
+  expect(result.sql).toBe(
+    'select [id] from [users] group by [users].[id] order by [users].[id] desc offset @par0 rows fetch next @par1 rows only'
+  );
+  expect(result.params).toEqual([0, 10]);
+});
+
 test('selectCount는 테이블과 별칭에서 조건을 적용한 행 개수 쿼리를 만든다', () => {
   const query = db.query(users);
   const byTable = query.selectCount().where((q) => q.gt({ id: 1 }));

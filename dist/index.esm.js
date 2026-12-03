@@ -1328,9 +1328,10 @@ function createConnection(options) {
         }
         // 같은 빌더로 재호출할 때 이전 페이지의 FETCH가 전체 건수에 섞이지 않도록 한다.
         tail.fetch = undefined;
-        const [countRow] = await current().select({ total: count() }).from(builder.offset(0).as('a'));
+        const query = builder;
+        const [countRow] = await current().select({ total: count() }).from(query.offset(0).as('a'));
         const total = (_c = countRow === null || countRow === void 0 ? void 0 : countRow.total) !== null && _c !== void 0 ? _c : 0;
-        const data = await builder.offset(offset).fetch(limit);
+        const data = await query.offset(offset).fetch(limit);
         return {
             data,
             paging: {

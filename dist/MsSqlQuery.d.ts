@@ -389,8 +389,8 @@ type SelectClauseMethods<TTable extends MsSqlTable | Subquery, TSelection extend
     having<TCurrent>(this: TCurrent, condition: HavingCondition<TTable, TSelection, TBranch>): Omit<TCurrent, 'having'>;
     groupBy<TCurrent>(this: TCurrent, builder: GroupByCallback<TTable, TSelection, TBranch>): Omit<TCurrent, 'groupBy'>;
     groupBy<TCurrent>(this: TCurrent, ...columns: OrderByValue[]): Omit<TCurrent, 'groupBy'>;
-    orderBy<TCurrent>(this: TCurrent, builder: OrderByCallback<TTable>): Omit<TCurrent, 'orderBy'>;
-    orderBy<TCurrent>(this: TCurrent, ...columns: OrderByInput[]): Omit<TCurrent, 'orderBy'>;
+    orderBy<TCurrent>(this: TCurrent, builder: OrderByCallback<TTable>): TCurrent;
+    orderBy<TCurrent>(this: TCurrent, ...columns: OrderByInput[]): TCurrent;
     offset<TCurrent>(this: TCurrent, value: number | Placeholder): Omit<TCurrent, 'offset'>;
     fetch<TCurrent>(this: TCurrent, value: number | Placeholder): Omit<TCurrent, 'fetch'>;
 };

@@ -23,6 +23,18 @@ export interface MsSqlTransactionHandle {
     rollback(): Promise<void>;
 }
 type MsSqlConnection<TSchema extends Record<string, MsSqlTable>> = ReturnType<typeof createConnection<TSchema>>;
+type PageableSelect<TResult extends unknown[]> = {
+    offset(offset: number): {
+        fetch(limit: number): PromiseLike<TResult>;
+        as(alias: string): Subquery;
+    };
+    as(alias: string): Subquery;
+};
+type MutablePageableSelect<TResult extends unknown[]> = PromiseLike<TResult> & {
+    offset(offset: number): unknown;
+    fetch(limit: number): unknown;
+    as(alias: string): Subquery;
+};
 type SelectTable<TSchema, TSource> = TSource extends MsSqlTable ? TSource : TSource extends keyof TSchema ? Extract<TSchema[TSource], MsSqlTable> : never;
 interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> extends MsSqlNativeHelpers {
     s: TSchema;
@@ -89,13 +101,7 @@ declare function createConnection<TSchema extends Record<string, MsSqlTable>>(op
         getTimestamp: () => unknown;
     };
     trans: <T>(callback: (trx: MsSqlTransactionHandle) => Promise<T>) => Promise<T>;
-    paginate: <TResult extends unknown[]>(builder: {
-        offset(offset: number): {
-            fetch(limit: number): PromiseLike<TResult>;
-            as(alias: string): Subquery;
-        };
-        as(alias: string): Subquery;
-    }, page: number, limit: number) => Promise<{
+    paginate: <TResult extends unknown[]>(builder: PageableSelect<TResult> | MutablePageableSelect<TResult>, page: number, limit: number) => Promise<{
         data: TResult;
         paging: {
             current_page: number;

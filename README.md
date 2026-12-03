@@ -126,6 +126,7 @@ const exists = await user.exists(user.eq({ email: 'hong@example.com' }));
 ```
 
 `orderBy`는 직접 인자와 콜백 반환값에서 `false`, `undefined`를 제외합니다. 배열 안의 값에도 동일하게 적용하며, 모두 제외되면 `ORDER BY`를 생성하지 않습니다.
+기본 조회 빌더와 JOIN 결과에서 `orderBy`를 다시 호출하면 마지막 호출의 정렬 조건을 적용합니다.
 
 ```ts
 const isOrderByName = false;

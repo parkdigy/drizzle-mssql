@@ -35,6 +35,14 @@ test.each([false, true])('정렬 지정 여부 %s에서 SQL Server 집계와 페
     expect(captured[2]?.sql).not.toContain('fetch next');
     expect(captured[2]?.params).toEqual(['홍길동', 0]);
     expect(captured[3]?.params).toEqual(['홍길동', 20, 10]);
+    if (false) {
+      const selected = database.select(users, ['id']).orderBy((q) => q.asc('id'));
+      const { data } = await database.paginate(selected, 1, 10);
+      const rows: { id: number }[] = data;
+      // @ts-expect-error 페이지 결과에는 선택한 컬럼만 포함된다
+      data[0]?.name;
+      void rows;
+    }
   } finally {
     select.mockRestore();
     fetch.mockRestore();
