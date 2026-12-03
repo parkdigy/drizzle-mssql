@@ -316,8 +316,15 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
 /********************************************************************************************************************
  * types
  * ******************************************************************************************************************/
+declare const countSelectionMarker: unique symbol;
+type CountSelection = SQL<number> & {
+    readonly [countSelectionMarker]: true;
+};
+type CountAliased = SQL.Aliased<number> & {
+    readonly [countSelectionMarker]: true;
+};
 type AliasedSelection<T extends FieldSet> = {
-    [K in keyof T]: T[K] extends SQL<infer D> ? SQL.Aliased<D> : T[K];
+    [K in keyof T]: T[K] extends CountSelection ? CountAliased : T[K] extends SQL<infer D> ? SQL.Aliased<D> : T[K];
 };
 type SelectQueryBase<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top'> = MsSqlSelectBase<GetSelectTableName<TTable>, TSelection extends undefined ? SourceSelection<TTable> : AliasedSelection<NonNullable<TSelection>>, 'partial', NodeMsSqlPreparedQueryHKT, TBranch>;
 type TableWhere<TTable extends MsSqlTable | Subquery> = SQL | false | undefined | ((query: SelectConditionQuery<TTable>) => SQL | false | undefined);
@@ -375,24 +382,27 @@ type RestoreSelect<T extends {
 type JoinedQuery<TQuery extends AnyMsSqlSelectQueryBuilder, TKind extends 'inner' | 'left' | 'right' | 'full' | 'cross', TJoinedTable extends Joinable> = MsSqlJoin<TQuery, false, TKind, TJoinedTable> extends infer TNext extends {
     readonly _: AnyMsSqlSelectQueryBuilder['_'];
 } ? RestoreSelect<TNext> : never;
-type JoinedSelect<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top', TJoinedTable extends Joinable, TKind extends 'inner' | 'left' | 'right' | 'full' | 'cross', TQuery extends AnyMsSqlSelectQueryBuilder> = Omit<MsSqlJoin<TQuery, false, TKind, TJoinedTable>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | keyof SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>>> & SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>> & {
-    where(condition: TableWhere<TTable>): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'where'>;
-    having(condition: HavingCondition<TTable, TSelection, TBranch>): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'having'>;
-    groupBy(builder: GroupByCallback<TTable, TSelection, TBranch>): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'groupBy'>;
-    groupBy(...columns: OrderByValue[]): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'groupBy'>;
-    orderBy(builder: OrderByCallback<TTable>): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'orderBy'>;
-    orderBy(...columns: OrderByInput[]): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'orderBy'>;
-    offset(value: number | Placeholder): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'offset'>;
-    fetch(value: number | Placeholder): Omit<JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, TKind, TQuery>, 'fetch'>;
+type RowRemovingSelectMethod = 'groupBy' | 'having' | 'offset' | 'fetch';
+type PreserveSelectClauses<TCurrent, TNext> = Omit<TNext, Exclude<RowRemovingSelectMethod, keyof TCurrent>>;
+type SelectClauseMethods<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top'> = {
+    where<TCurrent>(this: TCurrent, condition: TableWhere<TTable>): Omit<TCurrent, 'where'>;
+    having<TCurrent>(this: TCurrent, condition: HavingCondition<TTable, TSelection, TBranch>): Omit<TCurrent, 'having'>;
+    groupBy<TCurrent>(this: TCurrent, builder: GroupByCallback<TTable, TSelection, TBranch>): Omit<TCurrent, 'groupBy'>;
+    groupBy<TCurrent>(this: TCurrent, ...columns: OrderByValue[]): Omit<TCurrent, 'groupBy'>;
+    orderBy<TCurrent>(this: TCurrent, builder: OrderByCallback<TTable>): Omit<TCurrent, 'orderBy'>;
+    orderBy<TCurrent>(this: TCurrent, ...columns: OrderByInput[]): Omit<TCurrent, 'orderBy'>;
+    offset<TCurrent>(this: TCurrent, value: number | Placeholder): Omit<TCurrent, 'offset'>;
+    fetch<TCurrent>(this: TCurrent, value: number | Placeholder): Omit<TCurrent, 'fetch'>;
 };
+type JoinedSelect<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top', TJoinedTable extends Joinable, TKind extends 'inner' | 'left' | 'right' | 'full' | 'cross', TQuery extends AnyMsSqlSelectQueryBuilder> = Omit<MsSqlJoin<TQuery, false, TKind, TJoinedTable>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | keyof SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>>> & SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>> & SelectClauseMethods<TTable, TSelection, TBranch>;
 type SelectJoinMethods<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top', TQuery extends AnyMsSqlSelectQueryBuilder = SelectQueryBase<TTable, TSelection, TBranch>> = {
-    innerJoin<TJoinedTable extends Joinable>(table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'inner', TQuery>;
-    leftJoin<TJoinedTable extends Joinable>(table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'left', TQuery>;
-    rightJoin<TJoinedTable extends Joinable>(table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'right', TQuery>;
-    crossJoin<TJoinedTable extends Joinable>(table: TJoinedTable): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'cross', TQuery>;
-    fullJoin<TJoinedTable extends Joinable>(table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'full', TQuery>;
-    outerApply<TJoinedTable extends MsSqlTable>(table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'left', TQuery>;
-    crossApply<TJoinedTable extends MsSqlTable>(table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'cross', TQuery>;
+    innerJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'inner', TQuery>>;
+    leftJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'left', TQuery>>;
+    rightJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'right', TQuery>>;
+    crossJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'cross', TQuery>>;
+    fullJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'full', TQuery>>;
+    outerApply<TCurrent, TJoinedTable extends MsSqlTable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'left', TQuery>>;
+    crossApply<TCurrent, TJoinedTable extends MsSqlTable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'cross', TQuery>>;
 };
 type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<SelectQueryBase<TTable, TSelection, 'top'>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | '$dynamic' | 'union' | 'unionAll' | 'intersect' | 'except' | keyof SelectJoinMethods<TTable, TSelection, 'top'>> & SelectJoinMethods<TTable, TSelection, 'top'> & {
     $dynamic(): DynamicSelect<SelectQueryBase<TTable, TSelection, 'top'>, TTable>;
@@ -409,23 +419,15 @@ type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends Fiel
     offset(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'offset'>;
     fetch(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'fetch'>;
 };
-export type SelectCountFrom<TTable extends MsSqlTable, TName extends string | undefined> = SelectFrom<TTable, TName extends string ? Record<TName, SQL<number>> : {
-    cnt: SQL<number>;
+export type SelectCountFrom<TTable extends MsSqlTable, TName extends string | undefined> = SelectFrom<TTable, TName extends string ? Record<TName, CountSelection> : {
+    cnt: CountSelection;
 }>;
-export type SelectFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<SelectQueryBase<TTable, TSelection, 'from'>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | '$dynamic' | 'union' | 'unionAll' | 'intersect' | 'except' | keyof SelectJoinMethods<TTable, TSelection, 'from'>> & SelectJoinMethods<TTable, TSelection, 'from'> & {
+export type SelectFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<SelectQueryBase<TTable, TSelection, 'from'>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | '$dynamic' | 'union' | 'unionAll' | 'intersect' | 'except' | keyof SelectJoinMethods<TTable, TSelection, 'from'>> & SelectJoinMethods<TTable, TSelection, 'from'> & SelectClauseMethods<TTable, TSelection, 'from'> & {
     $dynamic(): DynamicSelect<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;
     union: SelectSetOperatorMethod<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;
     unionAll: SelectSetOperatorMethod<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;
     intersect: SelectSetOperatorMethod<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;
     except: SelectSetOperatorMethod<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;
-    where(condition: TableWhere<TTable>): Omit<SelectFrom<TTable, TSelection>, 'where'>;
-    having(condition: HavingCondition<TTable, TSelection, 'from'>): Omit<SelectFrom<TTable, TSelection>, 'having'>;
-    groupBy(builder: GroupByCallback<TTable, TSelection, 'from'>): Omit<SelectFrom<TTable, TSelection>, 'groupBy'>;
-    groupBy(...columns: OrderByValue[]): Omit<SelectFrom<TTable, TSelection>, 'groupBy'>;
-    orderBy(builder: OrderByCallback<TTable>): Omit<SelectFrom<TTable, TSelection>, 'orderBy'>;
-    orderBy(...columns: OrderByInput[]): Omit<SelectFrom<TTable, TSelection>, 'orderBy'>;
-    offset(value: number | Placeholder): Omit<SelectFrom<TTable, TSelection>, 'offset'>;
-    fetch(value: number | Placeholder): Omit<SelectFrom<TTable, TSelection>, 'fetch'>;
     top(count: number): SelectTopFrom<TTable, TSelection>;
 };
 type FindResult<TTable extends MsSqlTable, TSelection extends FieldSet | undefined> = Awaited<SelectFrom<TTable, TSelection>>[number] | undefined;
@@ -573,7 +575,14 @@ type ResolveSubqueryFieldValue<T extends Subquery, V> = V extends SourceColumnNa
     _: {
         result: unknown;
     };
-} ? SQL.Aliased<SelectBuilderFieldData<V> | null> : SQL.Aliased<D> : never;
+} ? SQL.Aliased<SelectBuilderFieldData<V> | ScalarSubqueryNull<V>> : SQL.Aliased<D> : never;
+type ScalarSubqueryNull<T> = T extends {
+    _: {
+        selection: infer S;
+        branch: 'from';
+        dynamic: false;
+    };
+} & Record<RowRemovingSelectMethod, unknown> ? S[keyof S] extends CountAliased ? never : null : null;
 type SubqueryFieldData<F> = F extends MsSqlColumn ? F['_']['data'] | (F['_']['notNull'] extends true ? never : null) : F extends SQL<infer D> | SQL.Aliased<infer D> ? D : unknown;
 type SubqueryValues<T extends Subquery> = {
     [K in keyof T['_']['selectedFields']]?: SubqueryFieldData<T['_']['selectedFields'][K]> | SQLWrapper;

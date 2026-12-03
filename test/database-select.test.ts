@@ -327,3 +327,39 @@ test('연결 selectDistinct는 테이블, 별칭과 서브쿼리에서 중복 �
     void [row, invalid];
   }
 });
+
+test('selectCount scalar subquery infers a number only while aggregate row is guaranteed', () => {
+  const base = db.select(u, ['id']).as('base');
+  const count = db.selectCount(u).innerJoin(users, db.eq(users.id, u.id)).where(db.gt(u.id, 1));
+  const grouped = db.selectCount(u).groupBy(u.id);
+  const topZero = db.selectCount(u).top(0);
+  const having = db.selectCount(u).having(db.sql`1 = 0`);
+  const offset = db.selectCount(u).offset(1);
+  const ordinary = db.select(u, { val: db.sqlNumber`count(*)` });
+  const result = db.select(base, { total: count, grouped, topZero, having, offset, ordinary });
+  if (false) {
+    type Row = Awaited<typeof result>[number];
+    const n: number = ({} as Row).total;
+    // @ts-expect-error grouped count can return no rows
+    const bad: number = ({} as Row).grouped;
+    // @ts-expect-error TOP 0 can return no rows
+    const badTop: number = ({} as Row).topZero;
+    // @ts-expect-error HAVING may eliminate the aggregate row
+    const badHaving: number = ({} as Row).having;
+    // @ts-expect-error OFFSET may eliminate the aggregate row
+    const badOffset: number = ({} as Row).offset;
+    // @ts-expect-error generic SELECT builders are conservatively nullable
+    const badOrdinary: number = ({} as Row).ordinary;
+    const chained = db.select(base, {
+      filteredGroup: db.selectCount(u).groupBy(u.id).where(db.gt(u.id, 1)),
+      joinedGroup: db.selectCount(u).groupBy(u.id).innerJoin(users, db.eq(users.id, u.id)),
+      dynamicGroup: db.selectCount(u).groupBy(u.id).$dynamic(),
+    });
+    type ChainedRow = Awaited<typeof chained>[number];
+    const filteredGroup: ChainedRow['filteredGroup'] = null;
+    const joinedGroup: ChainedRow['joinedGroup'] = null;
+    const dynamicGroup: ChainedRow['dynamicGroup'] = null;
+    void [n, bad, badTop, badHaving, badOffset, badOrdinary, filteredGroup, joinedGroup, dynamicGroup];
+  }
+  expect(result.toSQL().sql).toContain('count(*)');
+});
