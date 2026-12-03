@@ -4,6 +4,34 @@ const users = mssqlTable('users', { id: int().notNull(), name: nvarchar({ length
 const db = drizzleMsSql({ url: '', schema: { users }, getTimestamp: () => new Date() });
 const u = db.a.users('u');
 
+test('상관 서브쿼리에서 바깥 SELECT의 테이블 별칭을 유지한다', () => {
+  const expression = db.sqlString`select top 1 name from users where id = ${u.id} and name = ${'Ada'}`;
+  const result = db.select(u, [db.col(u, 'id', 'name'), { val: expression }]);
+  expect(result.toSQL()).toEqual({
+    sql: 'select [id], [name], (select top 1 name from users where id = [u].[id] and name = @par0) as [val] from [users] [u]',
+    params: ['Ada'],
+  });
+  expect(db.select(u, { val: expression.as('val') }).toSQL().sql).toContain(
+    '(select top 1 name from users where id = [u].[id] and name = @par0) as [val]'
+  );
+  const wrapped = db.sql`(select top 1 name from users where id = ${u.id})`;
+  expect(db.select(u, { val: wrapped }).toSQL().sql).toBe(
+    'select (select top 1 name from users where id = [u].[id]) as [val] from [users] [u]'
+  );
+  const inline = db.sql`select top 1 name from users where id = ${u.id} and name = ${"O'Brien"}`.inlineParams();
+  const decoder = jest.fn(String);
+  const decoded = db.select(u, { val: inline.mapWith(decoder).as('val') });
+  expect(decoded.toSQL()).toEqual({
+    sql: "select (select top 1 name from users where id = [u].[id] and name = 'O''Brien') as [val] from [users] [u]",
+    params: [],
+  });
+  const selected = (decoded as unknown as {
+    getSelectedFields(): { val: { sql: { decoder: { mapFromDriverValue(value: unknown): unknown } } } };
+  }).getSelectedFields();
+  expect(selected.val.sql.decoder.mapFromDriverValue(42)).toBe('42');
+  expect(decoder).toHaveBeenCalledWith(42);
+});
+
 test('선택 콜백의 배열은 컬럼 객체와 문자열 매핑을 한 행으로 합친다', () => {
   const query = db.query(users);
   const result = query.select((q) => [q.col('id'), { name: 'name' }]);
