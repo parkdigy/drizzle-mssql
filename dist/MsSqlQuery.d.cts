@@ -108,9 +108,7 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
     /********************************************************************************************************************
      * selectCount
      * ******************************************************************************************************************/
-    selectCount(): SelectFrom<TTable, {
-        cnt: SQL<number>;
-    }>;
+    selectCount<const TArgs extends [name?: string]>(...args: TArgs): SelectCountFrom<TTable, TArgs[0]>;
     /********************************************************************************************************************
      * selectDistinct
      * ******************************************************************************************************************/
@@ -411,6 +409,9 @@ type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends Fiel
     offset(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'offset'>;
     fetch(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'fetch'>;
 };
+export type SelectCountFrom<TTable extends MsSqlTable, TName extends string | undefined> = SelectFrom<TTable, TName extends string ? Record<TName, SQL<number>> : {
+    cnt: SQL<number>;
+}>;
 export type SelectFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<SelectQueryBase<TTable, TSelection, 'from'>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | '$dynamic' | 'union' | 'unionAll' | 'intersect' | 'except' | keyof SelectJoinMethods<TTable, TSelection, 'from'>> & SelectJoinMethods<TTable, TSelection, 'from'> & {
     $dynamic(): DynamicSelect<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;
     union: SelectSetOperatorMethod<SelectQueryBase<TTable, TSelection, 'from'>, TTable>;

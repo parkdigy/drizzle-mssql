@@ -526,8 +526,9 @@ class MsSqlQuery {
     /********************************************************************************************************************
      * selectCount
      * ******************************************************************************************************************/
-    selectCount() {
-        return this.select(() => ({ cnt: native.count() }));
+    selectCount(...args) {
+        const [name = 'cnt'] = args;
+        return this.select(() => ({ [name]: native.count() }));
     }
     selectDistinct(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, true);
@@ -1362,9 +1363,9 @@ function drizzleMsSql(options) {
     }
     function select(table, fields) { return selectSource(table, fields, false); }
     function selectDistinct(table, fields) { return selectSource(table, fields, true); }
-    function selectCount(tableOrName) {
+    function selectCount(tableOrName, name) {
         const table = resolveSelectSource(tableOrName, 'selectCount');
-        return new MsSqlQuery(table, connection.current).selectCount();
+        return new MsSqlQuery(table, connection.current).selectCount(name);
     }
     return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, selectCount: selectCount, asc,
         desc, count: native__namespace.count, countDistinct: native__namespace.countDistinct, avg,

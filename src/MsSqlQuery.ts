@@ -476,8 +476,9 @@ export class MsSqlQuery<
   /********************************************************************************************************************
    * selectCount
    * ******************************************************************************************************************/
-  selectCount(): SelectFrom<TTable, { cnt: SQL<number> }> {
-    return this.select(() => ({ cnt: count() }));
+  selectCount<const TArgs extends [name?: string]>(...args: TArgs): SelectCountFrom<TTable, TArgs[0]> {
+    const [name = 'cnt'] = args;
+    return this.select(() => ({ [name]: count() })) as SelectCountFrom<TTable, TArgs[0]>;
   }
 
   /********************************************************************************************************************
@@ -1699,6 +1700,11 @@ type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends Fiel
     offset(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'offset'>;
     fetch(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'fetch'>;
   };
+
+export type SelectCountFrom<TTable extends MsSqlTable, TName extends string | undefined> = SelectFrom<
+  TTable,
+  TName extends string ? Record<TName, SQL<number>> : { cnt: SQL<number> }
+>;
 
 export type SelectFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<
   SelectQueryBase<TTable, TSelection, 'from'>,

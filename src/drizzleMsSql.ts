@@ -13,6 +13,7 @@ import { TableColumns } from './columns';
 import type { MsSqlColumnName } from './@types';
 import {
   MsSqlQuery,
+  type SelectCountFrom,
   type SelectFrom,
   type SelectInput,
   type ResolveSelectInput,
@@ -70,9 +71,10 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
     source: TSource,
     ...args: TArgs
   ): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
-  selectCount<TSource extends (keyof TSchema & string) | MsSqlTable>(
-    table: TSource
-  ): ReturnType<MsSqlQuery<SelectTable<TSchema, TSource>>['selectCount']>;
+  selectCount<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends [name?: string]>(
+    table: TSource,
+    ...args: TArgs
+  ): SelectCountFrom<SelectTable<TSchema, TSource>, TArgs[0]>;
   selectDistinct<
     TSource extends (keyof TSchema & string) | MsSqlTable,
     const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>],
@@ -294,9 +296,9 @@ export function drizzleMsSql<TSchema extends Record<string, MsSqlTable>>(
   }
   function select(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, false); }
   function selectDistinct(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, true); }
-  function selectCount(tableOrName: string | MsSqlTable) {
+  function selectCount(tableOrName: string | MsSqlTable, name?: string) {
     const table = resolveSelectSource(tableOrName, 'selectCount');
-    return new MsSqlQuery(table, connection.current).selectCount();
+    return new MsSqlQuery(table, connection.current).selectCount(name);
   }
   return {
     select: select as MsSqlDatabaseHelpers<TSchema>['select'],
