@@ -4,6 +4,28 @@ const users = mssqlTable('users', { id: int().notNull(), name: nvarchar({ length
 const db = drizzleMsSql({ url: '', schema: { users }, getTimestamp: () => new Date() });
 const u = db.a.users('u');
 
+test('선택 콜백의 배열은 컬럼 객체와 문자열 매핑을 한 행으로 합친다', () => {
+  const query = db.query(users);
+  const result = query.select((q) => [q.col('id'), { name: 'name' }]);
+  expect(result.toSQL()).toEqual({ sql: 'select [id], [name] from [users]', params: [] });
+
+  if (false) {
+    const source = query.select(['id', 'name']).as('source');
+    const related = [
+      query.select(u, (q) => [q.col('id'), { name: 'name' }]),
+      query.selectDistinct((q) => [q.col('id'), { name: 'name' }]),
+      db.select(u, (q) => [q.col('id'), { name: 'name' }]),
+      db.select(source, (q) => [q.col('id'), { name: 'name' }]),
+    ];
+    type Row = Awaited<typeof result>[number];
+    const row: { id: number; name: string | null } = {} as Row;
+    const relatedRow: typeof row = {} as Awaited<(typeof related)[number]>[number];
+    // @ts-expect-error 결과 행에는 두 컬럼이 모두 있어야 한다
+    const partial: Row = { id: 1 };
+    void [row, relatedRow, partial];
+  }
+});
+
 test('페이지 범위와 그룹을 지정한 뒤 정렬을 다시 적용할 수 있다', () => {
   const result = db.query(users).select(['id'])
     .orderBy((q) => q.asc('id'))

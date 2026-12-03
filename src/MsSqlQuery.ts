@@ -458,7 +458,7 @@ export class MsSqlQuery<
 
   select<
     TAlias extends MsSqlAliasTable<TTable, string>,
-    const TSelection extends FieldSet | readonly SelectFieldInput<TAlias>[],
+    const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>,
   >(
     alias: TAlias,
     fields: (query: FieldsQuery<TAlias>) => TSelection
@@ -493,7 +493,7 @@ export class MsSqlQuery<
 
   selectDistinct<
     TAlias extends MsSqlAliasTable<TTable, string>,
-    const TSelection extends FieldSet | readonly SelectFieldInput<TAlias>[],
+    const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>,
   >(
     alias: TAlias,
     fields: (query: FieldsQuery<TAlias>) => TSelection
@@ -1878,10 +1878,12 @@ type FieldsQuery<TTable extends MsSqlTable> = {
 };
 type Fields<TQuery, TSelection> = TSelection | ((query: TQuery) => TSelection);
 type SelectFieldInput<TTable extends MsSqlTable> = FieldInput | MixedSelection<TTable>;
+// 콜백이 반환하는 배열 리터럴은 튜플로 추론하고, 미리 선언한 배열도 허용한다.
+type SelectionGroups<T> = readonly T[] | readonly [];
 export type SelectInput<TTable extends MsSqlTable> =
   | readonly (SelectFieldInput<TTable> | MsSqlColumnSelectionName<TTable>)[]
   | MixedSelection<TTable>
-  | ((query: FieldsQuery<TTable>) => FieldSet | readonly SelectFieldInput<TTable>[]);
+  | ((query: FieldsQuery<TTable>) => FieldSet | SelectionGroups<SelectFieldInput<TTable>>);
 type SelectArgs<TTable extends MsSqlTable> =
   | readonly [fields?: SelectInput<TTable>]
   | readonly [
@@ -2069,7 +2071,7 @@ type SubqueryFieldInput<T extends Subquery> = SubquerySelection<T> | false | und
 export type SubquerySelectInput<T extends Subquery> =
   | readonly (SubqueryFieldInput<T> | SourceColumnName<T>)[]
   | SubquerySelection<T>
-  | ((query: SubqueryFieldsQuery<T>) => SubquerySelection<T> | readonly SubqueryFieldInput<T>[]);
+  | ((query: SubqueryFieldsQuery<T>) => SubquerySelection<T> | SelectionGroups<SubqueryFieldInput<T>>);
 export type ResolveSubquerySelectInput<T extends Subquery, V> = Extract<
   ResolvedSubqueryInput<T, V>,
   FieldSet | undefined

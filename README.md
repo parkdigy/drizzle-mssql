@@ -204,6 +204,7 @@ const rows = await user.select({ id_2: 'id', name_2: 'name' });
 ```ts
 const allColumns = user.col();
 const selectedColumns = user.col('id', 'name as displayName');
+const selectedRows = await user.select((q) => [q.col('id'), { name: 'name' }]);
 
 const projected = await user.find(
   (query) => [query.col('id', 'name as displayName')],

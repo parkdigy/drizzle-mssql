@@ -103,7 +103,7 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
      * select
      * ******************************************************************************************************************/
     select<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
-    select<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | readonly SelectFieldInput<TAlias>[]>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
+    select<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     select<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
     /********************************************************************************************************************
      * selectCount
@@ -113,7 +113,7 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
      * selectDistinct
      * ******************************************************************************************************************/
     selectDistinct<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
-    selectDistinct<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | readonly SelectFieldInput<TAlias>[]>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
+    selectDistinct<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     selectDistinct<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
     /********************************************************************************************************************
      * (PRIVATE) buildSelectQuery
@@ -511,7 +511,8 @@ type FieldsQuery<TTable extends MsSqlTable> = {
 };
 type Fields<TQuery, TSelection> = TSelection | ((query: TQuery) => TSelection);
 type SelectFieldInput<TTable extends MsSqlTable> = FieldInput | MixedSelection<TTable>;
-export type SelectInput<TTable extends MsSqlTable> = readonly (SelectFieldInput<TTable> | MsSqlColumnSelectionName<TTable>)[] | MixedSelection<TTable> | ((query: FieldsQuery<TTable>) => FieldSet | readonly SelectFieldInput<TTable>[]);
+type SelectionGroups<T> = readonly T[] | readonly [];
+export type SelectInput<TTable extends MsSqlTable> = readonly (SelectFieldInput<TTable> | MsSqlColumnSelectionName<TTable>)[] | MixedSelection<TTable> | ((query: FieldsQuery<TTable>) => FieldSet | SelectionGroups<SelectFieldInput<TTable>>);
 type SelectArgs<TTable extends MsSqlTable> = readonly [fields?: SelectInput<TTable>] | readonly [
     alias: MsSqlAliasTable<TTable, string>,
     fields?: Exclude<SelectInput<TTable>, (...args: never[]) => unknown>
@@ -563,7 +564,7 @@ type SubqueryFieldsQuery<T extends Subquery> = {
 };
 type SubquerySelection<T extends Subquery> = Record<string, FieldSet[string] | SourceColumnName<T> | SQLWrapper>;
 type SubqueryFieldInput<T extends Subquery> = SubquerySelection<T> | false | undefined;
-export type SubquerySelectInput<T extends Subquery> = readonly (SubqueryFieldInput<T> | SourceColumnName<T>)[] | SubquerySelection<T> | ((query: SubqueryFieldsQuery<T>) => SubquerySelection<T> | readonly SubqueryFieldInput<T>[]);
+export type SubquerySelectInput<T extends Subquery> = readonly (SubqueryFieldInput<T> | SourceColumnName<T>)[] | SubquerySelection<T> | ((query: SubqueryFieldsQuery<T>) => SubquerySelection<T> | SelectionGroups<SubqueryFieldInput<T>>);
 export type ResolveSubquerySelectInput<T extends Subquery, V> = Extract<ResolvedSubqueryInput<T, V>, FieldSet | undefined>;
 type ResolvedSubqueryInput<T extends Subquery, V> = V extends undefined ? undefined : V extends (...args: never[]) => infer R ? ResolvedSubqueryInput<T, R> : V extends readonly unknown[] ? MergeFields<{
     [I in keyof V]: ResolveSubqueryField<T, V[I]>;
