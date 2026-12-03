@@ -105,16 +105,21 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
     select<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
     select<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     select<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
+    selectNoLock<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
+    selectNoLock<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     /********************************************************************************************************************
      * selectCount
      * ******************************************************************************************************************/
     selectCount<const TArgs extends [name?: string]>(...args: TArgs): SelectCountFrom<TTable, TArgs[0]>;
+    selectCountNoLock<const TArgs extends [name?: string]>(...args: TArgs): SelectCountFrom<TTable, TArgs[0]>;
     /********************************************************************************************************************
      * selectDistinct
      * ******************************************************************************************************************/
     selectDistinct<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
     selectDistinct<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     selectDistinct<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
+    selectDistinctNoLock<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
+    selectDistinctNoLock<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     /********************************************************************************************************************
      * (PRIVATE) buildSelectQuery
      * ******************************************************************************************************************/
@@ -137,6 +142,8 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
     find<TAlias extends string, const T extends readonly FieldInput[]>(alias: MsSqlAliasTable<TTable, TAlias>, fields: (query: FieldsQuery<MsSqlAliasTable<TTable, TAlias>>) => T, where: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<FindResult<MsSqlAliasTable<TTable, TAlias>, MergeFields<T>>>;
     find<TAlias extends string, const T extends readonly (FieldInput | MsSqlColumnSelectionName<MsSqlAliasTable<TTable, TAlias>>)[]>(alias: MsSqlAliasTable<TTable, TAlias>, fields: T, where: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<FindResult<MsSqlAliasTable<TTable, TAlias>, MergeFields<NamedFields<MsSqlAliasTable<TTable, TAlias>, T>>>>;
     find<TAlias extends string, TSelection extends SelectedFields<MsSqlColumn, MsSqlAliasTable<TTable, TAlias>>>(alias: MsSqlAliasTable<TTable, TAlias>, fields: Fields<FieldsQuery<MsSqlAliasTable<TTable, TAlias>>, TSelection>, where: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<FindResult<MsSqlAliasTable<TTable, TAlias>, TSelection>>;
+    readonly findNoLock: MsSqlQuery<TTable, AD, ED, AR>["find"];
+    private findQuery;
     /********************************************************************************************************************
      * findByPrimaryKey
      * ******************************************************************************************************************/
@@ -147,6 +154,8 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
     findByPrimaryKey<const T extends readonly (FieldInput | MsSqlColumnSelectionName<TTable>)[]>(fields: T, key: PrimaryKeyInput<TTable>): Promise<FindResult<TTable, MergeFields<NamedFields<TTable, T>>>>;
     findByPrimaryKey<const TSelection extends StringColumnSelection<TTable>>(fields: TSelection, key: PrimaryKeyInput<TTable>): Promise<FindResult<TTable, StringColumnSelectionFields<TTable, TSelection>>>;
     findByPrimaryKey<TSelection extends SelectedFields<MsSqlColumn, TTable>>(fields: Fields<FieldsQuery<TTable>, TSelection>, key: PrimaryKeyInput<TTable>): Promise<FindResult<TTable, TSelection>>;
+    readonly findByPrimaryKeyNoLock: MsSqlQuery<TTable, AD, ED, AR>["findByPrimaryKey"];
+    private findByPrimaryKeyQuery;
     /********************************************************************************************************************
      * primaryKeyCondition
      * ******************************************************************************************************************/
@@ -155,22 +164,29 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
      * exists
      * ******************************************************************************************************************/
     exists(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean>;
+    existsNoLock(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean>;
+    private existsQuery;
     /********************************************************************************************************************
      * existsByPrimarykey
      * ******************************************************************************************************************/
     existsByPrimaryKey(key: PrimaryKeyInput<TTable>): Promise<boolean>;
+    existsByPrimaryKeyNoLock(key: PrimaryKeyInput<TTable>): Promise<boolean>;
     /********************************************************************************************************************
      * notExists
      * ******************************************************************************************************************/
     notExists(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean>;
+    notExistsNoLock(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean>;
     /********************************************************************************************************************
      * notExistsByPrimaryKey
      * ******************************************************************************************************************/
     notExistsByPrimaryKey(key: PrimaryKeyInput<TTable>): Promise<boolean>;
+    notExistsByPrimaryKeyNoLock(key: PrimaryKeyInput<TTable>): Promise<boolean>;
     /********************************************************************************************************************
      * count
      * ******************************************************************************************************************/
     count(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<number>;
+    countNoLock(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<number>;
+    private countQuery;
     /********************************************************************************************************************
      * (PRIVATE) prepareValues
      * ******************************************************************************************************************/
@@ -339,7 +355,7 @@ type SelectOrderByQuery<TTable extends MsSqlTable | Subquery> = {
 type OrderByCallback<TTable extends MsSqlTable | Subquery> = (query: SelectOrderByQuery<TTable>) => OrderByInput | readonly OrderByInput[];
 type GroupByCallback<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top'> = (aliases: SelectQueryBase<TTable, TSelection, TBranch>['_']['selection']) => OrderByValue | OrderByValue[];
 type HavingCondition<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top'> = SQL | undefined | ((aliases: SelectQueryBase<TTable, TSelection, TBranch>['_']['selection']) => SQL | undefined);
-type OrderByPreserved<TQuery, TTable extends MsSqlTable | Subquery> = Omit<TQuery, 'orderBy'> & {
+type OrderByPreserved<TQuery, TTable extends MsSqlTable | Subquery> = Omit<TQuery, 'orderBy'> & SetOperatorNoLockJoins<TQuery, TTable> & {
     orderBy(builder: OrderByCallback<TTable>): Omit<OrderByPreserved<TQuery, TTable>, 'orderBy'>;
     orderBy(...columns: OrderByInput[]): Omit<OrderByPreserved<TQuery, TTable>, 'orderBy'>;
 };
@@ -349,12 +365,7 @@ type SelectSetOperatorMethod<TQuery extends {
     };
     union: (...args: any[]) => any;
 }, TTable extends MsSqlTable | Subquery> = <TValue extends MsSqlSetOperatorWithResult<TQuery['_']['result']>>(rightSelection: ((setOperators: GetMsSqlSetOperators) => SetOperatorRightSelect<TValue, TQuery['_']['result']>) | SetOperatorRightSelect<TValue, TQuery['_']['result']>) => OrderByPreserved<ReturnType<TQuery['union']>, TTable>;
-type DynamicSelect<TQuery extends {
-    readonly _: {
-        readonly selection: unknown;
-    };
-    $dynamic: (...args: any[]) => any;
-}, TTable extends MsSqlTable | Subquery> = Omit<ReturnType<TQuery['$dynamic']>, 'where' | 'groupBy' | 'orderBy' | 'having' | 'offset' | 'fetch' | '$dynamic'> & {
+type DynamicSelect<TQuery extends AnyMsSqlSelectQueryBuilder, TTable extends MsSqlTable | Subquery> = Omit<ReturnType<TQuery['$dynamic']>, 'where' | 'groupBy' | 'orderBy' | 'having' | 'offset' | 'fetch' | '$dynamic'> & NoLockJoinMethods<TTable, undefined, TQuery['_']['branch'], ReturnType<TQuery['$dynamic']>, true> & {
     where(condition: TableWhere<TTable>): DynamicSelect<TQuery, TTable>;
     groupBy(builder: (aliases: TQuery['_']['selection']) => OrderByValue | OrderByValue[]): DynamicSelect<TQuery, TTable>;
     groupBy(...columns: OrderByValue[]): DynamicSelect<TQuery, TTable>;
@@ -395,6 +406,21 @@ type SelectClauseMethods<TTable extends MsSqlTable | Subquery, TSelection extend
     fetch<TCurrent>(this: TCurrent, value: number | Placeholder): Omit<TCurrent, 'fetch'>;
 };
 type JoinedSelect<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top', TJoinedTable extends Joinable, TKind extends 'inner' | 'left' | 'right' | 'full' | 'cross', TQuery extends AnyMsSqlSelectQueryBuilder> = Omit<MsSqlJoin<TQuery, false, TKind, TJoinedTable>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | keyof SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>>> & SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>> & SelectClauseMethods<TTable, TSelection, TBranch>;
+type JoinKinds = {
+    innerJoin: 'inner';
+    leftJoin: 'left';
+    rightJoin: 'right';
+    crossJoin: 'cross';
+    fullJoin: 'full';
+    outerApply: 'left';
+    crossApply: 'cross';
+};
+type NoLockJoinMethods<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top', TQuery extends AnyMsSqlSelectQueryBuilder, TDynamic extends boolean = false> = {
+    [K in keyof JoinKinds as `${K}NoLock`]: <TCurrent, TJoinedTable extends MsSqlTable>(this: TCurrent, table: TJoinedTable, ...condition: K extends 'crossJoin' | 'outerApply' | 'crossApply' ? [on?: undefined] : [on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>]) => TDynamic extends true ? DynamicSelect<MsSqlJoin<TQuery, true, JoinKinds[K], TJoinedTable>, TTable> : PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, JoinKinds[K], TQuery>>;
+};
+type SetOperatorNoLockJoins<TQuery, TTable extends MsSqlTable | Subquery> = TQuery extends {
+    readonly _: AnyMsSqlSelectQueryBuilder['_'];
+} ? Pick<NoLockJoinMethods<TTable, undefined, TQuery['_']['branch'], RestoreSelect<TQuery>>, `${Extract<keyof TQuery, keyof JoinKinds>}NoLock`> : {};
 type SelectJoinMethods<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined, TBranch extends 'from' | 'top', TQuery extends AnyMsSqlSelectQueryBuilder = SelectQueryBase<TTable, TSelection, TBranch>> = {
     innerJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'inner', TQuery>>;
     leftJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'left', TQuery>>;
@@ -403,7 +429,7 @@ type SelectJoinMethods<TTable extends MsSqlTable | Subquery, TSelection extends 
     fullJoin<TCurrent, TJoinedTable extends Joinable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'full', TQuery>>;
     outerApply<TCurrent, TJoinedTable extends MsSqlTable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'left', TQuery>>;
     crossApply<TCurrent, TJoinedTable extends MsSqlTable>(this: TCurrent, table: TJoinedTable, on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'cross', TQuery>>;
-};
+} & NoLockJoinMethods<TTable, TSelection, TBranch, TQuery>;
 type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<SelectQueryBase<TTable, TSelection, 'top'>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | '$dynamic' | 'union' | 'unionAll' | 'intersect' | 'except' | keyof SelectJoinMethods<TTable, TSelection, 'top'>> & SelectJoinMethods<TTable, TSelection, 'top'> & {
     $dynamic(): DynamicSelect<SelectQueryBase<TTable, TSelection, 'top'>, TTable>;
     union: SelectSetOperatorMethod<SelectQueryBase<TTable, TSelection, 'top'>, TTable>;

@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import * as native from 'drizzle-orm';
 import { createAlias, type MsSqlAliases } from './alias';
 import { createConditions, type MsSqlSchemaConditions } from './conditions';
+import { noLock, requireNoLockTable } from './noLock';
 import { TableColumns } from './columns';
 import type { MsSqlColumnName } from './@types';
 import {
@@ -57,6 +58,7 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
   s: TSchema;
   a: MsSqlAliases<TSchema>;
   col: typeof TableColumns;
+  noLock: typeof noLock;
   alias: typeof alias;
   coalesce: typeof coalesce;
   coalesceNumber: typeof coalesceNumber;
@@ -78,6 +80,13 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
     table: TSource,
     ...args: TArgs
   ): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
+  selectNoLock<
+    TSource extends (keyof TSchema & string) | MsSqlTable,
+    const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>],
+  >(
+    table: TSource,
+    ...args: TArgs
+  ): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
   select<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(
     source: TSource,
     ...args: TArgs
@@ -86,7 +95,18 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
     table: TSource,
     ...args: TArgs
   ): SelectCountFrom<SelectTable<TSchema, TSource>, TArgs[0]>;
+  selectCountNoLock<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends [name?: string]>(
+    table: TSource,
+    ...args: TArgs
+  ): SelectCountFrom<SelectTable<TSchema, TSource>, TArgs[0]>;
   selectDistinct<
+    TSource extends (keyof TSchema & string) | MsSqlTable,
+    const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>],
+  >(
+    table: TSource,
+    ...args: TArgs
+  ): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
+  selectDistinctNoLock<
     TSource extends (keyof TSchema & string) | MsSqlTable,
     const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>],
   >(
@@ -289,30 +309,52 @@ export function drizzleMsSql<TSchema extends Record<string, MsSqlTable>>(
   const connection = createConnection(options);
   function resolveSelectSource<TSource extends MsSqlTable | Subquery>(
     tableOrName: string | TSource,
-    operation: 'select' | 'selectDistinct' | 'selectCount'
+    operation: 'select' | 'selectDistinct' | 'selectCount' | 'selectNoLock' | 'selectDistinctNoLock' | 'selectCountNoLock'
   ) {
     const table = typeof tableOrName === 'string' ? options.schema[tableOrName] : tableOrName;
     if (!table) throw new Error(`${operation}: unknown table "${tableOrName}".`);
     return table;
   }
-  function selectSource(tableOrName: string | MsSqlTable | Subquery, fields: unknown, distinct: boolean): unknown {
-    const table = resolveSelectSource(tableOrName, distinct ? 'selectDistinct' : 'select');
+  function selectSource(
+    tableOrName: string | MsSqlTable | Subquery,
+    fields: unknown,
+    operation: 'select' | 'selectDistinct' | 'selectNoLock' | 'selectDistinctNoLock'
+  ): unknown {
+    let table = resolveSelectSource(tableOrName, operation);
+    if (operation === 'selectNoLock' || operation === 'selectDistinctNoLock') {
+      requireNoLockTable(table);
+      table = noLock(table);
+    }
+    const distinct = operation === 'selectDistinct' || operation === 'selectDistinctNoLock';
     const query = new MsSqlQuery(table as MsSqlTable, connection.current);
     if (is(table, native.Subquery)) {
       return distinct ? query.selectDistinct(table, fields as SubquerySelectInput<Subquery>) : query.select(table, fields as SubquerySelectInput<Subquery>);
     }
     return distinct ? query.selectDistinct(fields as SelectInput<MsSqlTable>) : query.select(fields as SelectInput<MsSqlTable>);
   }
-  function select(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, false); }
-  function selectDistinct(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, true); }
-  function selectCount(tableOrName: string | MsSqlTable, name?: string) {
-    const table = resolveSelectSource(tableOrName, 'selectCount');
-    return new MsSqlQuery(table, connection.current).selectCount(name);
+  function select(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, 'select'); }
+  function selectDistinct(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, 'selectDistinct'); }
+  function selectNoLock(table: string | MsSqlTable, fields?: unknown): unknown {
+    return selectSource(table, fields, 'selectNoLock');
+  }
+  function selectDistinctNoLock(table: string | MsSqlTable, fields?: unknown): unknown {
+    return selectSource(table, fields, 'selectDistinctNoLock');
+  }
+  function selectCount(tableOrName: string | MsSqlTable, name?: string, hinted = false) {
+    const table = resolveSelectSource(tableOrName, hinted ? 'selectCountNoLock' : 'selectCount');
+    const query = new MsSqlQuery(table, connection.current);
+    return hinted ? query.selectCountNoLock(name) : query.selectCount(name);
   }
   return {
     select: select as MsSqlDatabaseHelpers<TSchema>['select'],
     selectDistinct: selectDistinct as MsSqlDatabaseHelpers<TSchema>['selectDistinct'],
-    selectCount: selectCount as MsSqlDatabaseHelpers<TSchema>['selectCount'],
+    selectCount: ((table: string | MsSqlTable, name?: string) => selectCount(table, name)) as
+      MsSqlDatabaseHelpers<TSchema>['selectCount'],
+    selectNoLock: selectNoLock as MsSqlDatabaseHelpers<TSchema>['selectNoLock'],
+    selectDistinctNoLock: selectDistinctNoLock as MsSqlDatabaseHelpers<TSchema>['selectDistinctNoLock'],
+    selectCountNoLock: ((table: string | MsSqlTable, name?: string) => selectCount(table, name, true)) as
+      MsSqlDatabaseHelpers<TSchema>['selectCountNoLock'],
+    noLock,
     asc,
     desc,
     count: native.count,

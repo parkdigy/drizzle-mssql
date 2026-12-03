@@ -75,6 +75,7 @@ import type {
   MsSqlOrConditions,
 } from './@types';
 import { createConditions } from './conditions';
+import { configureSelectNoLock, hasNoLock, noLock, requireNoLockTable } from './noLock';
 import type { NodeMsSqlDatabase, NodeMsSqlPreparedQueryHKT } from 'drizzle-orm/node-mssql';
 
 /********************************************************************************************************************
@@ -473,12 +474,35 @@ export class MsSqlQuery<
     return this.buildSelectQuery(fieldsOrAlias, fields, false);
   }
 
+  selectNoLock<const TArgs extends SelectArgs<TTable>>(
+    ...args: TArgs
+  ): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest]
+    ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>>
+    : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
+
+  selectNoLock<
+    TAlias extends MsSqlAliasTable<TTable, string>,
+    const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>,
+  >(
+    alias: TAlias,
+    fields: (query: FieldsQuery<TAlias>) => TSelection
+  ): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
+
+  selectNoLock(fieldsOrAlias?: unknown, fields?: unknown): any {
+    return this.buildSelectQuery(fieldsOrAlias, fields, false, true);
+  }
+
   /********************************************************************************************************************
    * selectCount
    * ******************************************************************************************************************/
   selectCount<const TArgs extends [name?: string]>(...args: TArgs): SelectCountFrom<TTable, TArgs[0]> {
     const [name = 'cnt'] = args;
     return this.select(() => ({ [name]: count() })) as SelectCountFrom<TTable, TArgs[0]>;
+  }
+
+  selectCountNoLock<const TArgs extends [name?: string]>(...args: TArgs): SelectCountFrom<TTable, TArgs[0]> {
+    const [name = 'cnt'] = args;
+    return this.selectNoLock(() => ({ [name]: count() })) as SelectCountFrom<TTable, TArgs[0]>;
   }
 
   /********************************************************************************************************************
@@ -508,14 +532,33 @@ export class MsSqlQuery<
     return this.buildSelectQuery(fieldsOrAlias, fields, true);
   }
 
+  selectDistinctNoLock<const TArgs extends SelectArgs<TTable>>(
+    ...args: TArgs
+  ): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest]
+    ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>>
+    : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;
+
+  selectDistinctNoLock<
+    TAlias extends MsSqlAliasTable<TTable, string>,
+    const TSelection extends FieldSet | SelectionGroups<SelectFieldInput<TAlias>>,
+  >(
+    alias: TAlias,
+    fields: (query: FieldsQuery<TAlias>) => TSelection
+  ): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
+
+  selectDistinctNoLock(fieldsOrAlias?: unknown, fields?: unknown): any {
+    return this.buildSelectQuery(fieldsOrAlias, fields, true, true);
+  }
+
   /********************************************************************************************************************
    * (PRIVATE) buildSelectQuery
    * ******************************************************************************************************************/
-  private buildSelectQuery(fieldsOrAlias: unknown, fields: unknown, distinct: boolean): any {
+  private buildSelectQuery(fieldsOrAlias: unknown, fields: unknown, distinct: boolean, fromNoLock = false): any {
     const tx = this.getTx();
 
     const isAlias = isTable(fieldsOrAlias) || is(fieldsOrAlias, Subquery);
     const table = isAlias ? (fieldsOrAlias as MsSqlTable | Subquery) : this.t;
+    if (fromNoLock) requireNoLockTable(table);
     const selectedFields = this.resolveFields(isAlias ? fields : fieldsOrAlias, table);
     const selectBuilder = distinct
       ? tx.selectDistinct(selectedFields ?? sourceColumns(table))
@@ -526,6 +569,7 @@ export class MsSqlQuery<
       // JOIN은 같은 빌더를 반환하므로 기존 래퍼를 다시 감싸지 않는다.
       if (enhancedQueries.has(query)) return query;
       enhancedQueries.add(query);
+      if (fromNoLock || hasNoLock(table)) configureSelectNoLock(query, fromNoLock);
 
       const builder = query as { where: (condition: unknown) => unknown };
       const originalWhere = builder.where.bind(query);
@@ -693,21 +737,26 @@ export class MsSqlQuery<
           return result === query ? query : enhance(result);
         };
       }
-      const crossJoin = (query as Record<string, unknown>).crossJoin;
-      if (typeof crossJoin === 'function') {
-        enhancements.crossJoin = (joinedTable: unknown) => enhance(Reflect.apply(crossJoin, query, [joinedTable]));
-      }
-      for (const joinMethod of ['innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'outerApply', 'crossApply']) {
+      for (const joinMethod of ['innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'crossJoin', 'outerApply', 'crossApply']) {
         const join = (query as Record<string, unknown>)[joinMethod];
         if (typeof join !== 'function') continue;
-        enhancements[joinMethod] = (joinedTable: unknown, on: unknown) => {
-          if (typeof on !== 'function' || (!isTable(joinedTable) && !is(joinedTable, Subquery))) {
-            return enhance(Reflect.apply(join, query, [joinedTable, on]));
+        const invoke = (joinedTable: unknown, on?: unknown) => {
+          const condition = typeof on === 'function' && (isTable(joinedTable) || is(joinedTable, Subquery))
+            ? () => (on as (query: unknown) => unknown)(conditionQuery(joinedTable, table))
+            : on;
+          const result = Reflect.apply(join, query, joinMethod === 'crossJoin' ? [joinedTable] : [joinedTable, condition]);
+          if (hasNoLock(joinedTable) && typeof result === 'object' && result !== null) {
+            configureSelectNoLock(result, fromNoLock);
           }
-          const joinQuery = conditionQuery(joinedTable, table) as JoinConditionQuery<MsSqlTable, Joinable>;
-          return enhance(
-            Reflect.apply(join, query, [joinedTable, () => (on as (query: unknown) => unknown)(joinQuery)])
-          );
+          return enhance(result);
+        };
+        enhancements[joinMethod] = invoke;
+        enhancements[`${joinMethod}NoLock`] = (joinedTable: unknown, on?: unknown) => {
+          requireNoLockTable(joinedTable);
+          if ((joinMethod === 'outerApply' || joinMethod === 'crossApply') && on !== undefined) {
+            throw new TypeError('NoLock: APPLY does not accept an ON condition.');
+          }
+          return invoke(noLock(joinedTable), on);
         };
       }
       return Object.assign(query, enhancements);
@@ -802,14 +851,18 @@ export class MsSqlQuery<
     where: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>
   ): Promise<FindResult<MsSqlAliasTable<TTable, TAlias>, TSelection>>;
 
-  async find(
-    aliasOrFieldsOrWhere: unknown,
-    fieldsOrWhere?: unknown,
-    where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>
-  ): Promise<unknown> {
+  async find(...args: FindArguments<TTable, AD, ED, AR>): Promise<unknown> {
+    return this.findQuery(false, args);
+  }
+
+  readonly findNoLock = ((...args: FindArguments<TTable, AD, ED, AR>) =>
+    this.findQuery(true, args)) as MsSqlQuery<TTable, AD, ED, AR>['find'];
+
+  private async findQuery(noLock: boolean, args: FindArguments<TTable, AD, ED, AR>): Promise<unknown> {
+    const [aliasOrFieldsOrWhere, fieldsOrWhere, where] = args;
     const hasAlias = isTable(aliasOrFieldsOrWhere);
     const fieldsOrCondition = hasAlias ? fieldsOrWhere : aliasOrFieldsOrWhere;
-    const hasFields = arguments.length === (hasAlias ? 3 : 2);
+    const hasFields = args.length === (hasAlias ? 3 : 2);
 
     const isCondition = (value: unknown): value is BaseWhere<MsSqlQuery<TTable, AD, ED, AR>> =>
       is(value, SQL) || typeof value === 'function';
@@ -836,6 +889,7 @@ export class MsSqlQuery<
     }
 
     const builder = (() => {
+      if (noLock) return this.buildSelectQuery(table, selectedFields, false, true);
       if (hasAlias) {
         type AliasTable = MsSqlAliasTable<TTable, string>;
 
@@ -891,16 +945,25 @@ export class MsSqlQuery<
     key: PrimaryKeyInput<TTable>
   ): Promise<FindResult<TTable, TSelection>>;
 
-  async findByPrimaryKey(fieldsOrKey: unknown, key?: unknown): Promise<unknown> {
-    const hasFields = arguments.length === 2;
+  async findByPrimaryKey(...args: [fieldsOrKey: unknown, key?: unknown]): Promise<unknown> {
+    return this.findByPrimaryKeyQuery(false, args);
+  }
+
+  readonly findByPrimaryKeyNoLock = ((...args: [fieldsOrKey: unknown, key?: unknown]) =>
+    this.findByPrimaryKeyQuery(true, args)) as MsSqlQuery<TTable, AD, ED, AR>['findByPrimaryKey'];
+
+  private async findByPrimaryKeyQuery(noLock: boolean, args: [fieldsOrKey: unknown, key?: unknown]): Promise<unknown> {
+    const [fieldsOrKey, key] = args;
+    const hasFields = args.length === 2;
     const primaryKeyValue = hasFields ? key : fieldsOrKey;
     const condition = this.primaryKeyCondition(primaryKeyValue, 'findByPrimaryKey');
+    const find = (noLock ? this.findNoLock : this.find).bind(this);
 
     if (hasFields) {
-      return this.find(this.resolveFields(fieldsOrKey) as SelectedFields<MsSqlColumn, TTable>, condition);
+      return find(this.resolveFields(fieldsOrKey) as SelectedFields<MsSqlColumn, TTable>, condition);
     }
 
-    return this.find(condition);
+    return find(condition);
   }
 
   /********************************************************************************************************************
@@ -969,13 +1032,23 @@ export class MsSqlQuery<
    * exists
    * ******************************************************************************************************************/
   async exists(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean> {
+    return this.existsQuery(false, where);
+  }
+
+  async existsNoLock(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean> {
+    return this.existsQuery(true, where);
+  }
+
+  private async existsQuery(noLock: boolean, where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean> {
     const condition = typeof where === 'function' ? where(this) : where;
 
     if (condition !== undefined && !is(condition, SQL)) {
       throw new Error('exists: the where callback must return SQL or undefined.');
     }
 
-    const [result] = await this.select({ matched: this.drizzle.sqlNumber(1) })
+    const fields = { matched: this.drizzle.sqlNumber(1) };
+    const select = noLock ? this.selectNoLock(fields) : this.select(fields);
+    const [result] = await select
       .where(condition)
       .orderBy(sql`(select 0)`)
       .offset(0)
@@ -993,11 +1066,19 @@ export class MsSqlQuery<
     return result !== undefined;
   }
 
+  async existsByPrimaryKeyNoLock(key: PrimaryKeyInput<TTable>): Promise<boolean> {
+    return (await this.findByPrimaryKeyNoLock({ matched: this.drizzle.sqlNumber(1) }, key)) !== undefined;
+  }
+
   /********************************************************************************************************************
    * notExists
    * ******************************************************************************************************************/
   async notExists(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean> {
     return !(await this.exists(where));
+  }
+
+  async notExistsNoLock(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<boolean> {
+    return !(await this.existsNoLock(where));
   }
 
   /********************************************************************************************************************
@@ -1007,17 +1088,30 @@ export class MsSqlQuery<
     return !(await this.existsByPrimaryKey(key));
   }
 
+  async notExistsByPrimaryKeyNoLock(key: PrimaryKeyInput<TTable>): Promise<boolean> {
+    return !(await this.existsByPrimaryKeyNoLock(key));
+  }
+
   /********************************************************************************************************************
    * count
    * ******************************************************************************************************************/
   async count(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<number> {
+    return this.countQuery(false, where);
+  }
+
+  async countNoLock(where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<number> {
+    return this.countQuery(true, where);
+  }
+
+  private async countQuery(noLock: boolean, where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>): Promise<number> {
     const condition = typeof where === 'function' ? where(this) : where;
 
     if (condition !== undefined && !is(condition, SQL)) {
       throw new Error('count: the where callback must return SQL or undefined.');
     }
 
-    const [row] = await this.selectCount().where(condition);
+    const builder = noLock ? this.selectCountNoLock() : this.selectCount();
+    const [row] = await builder.where(condition);
 
     return row?.cnt ?? 0;
   }
@@ -1520,10 +1614,11 @@ type HavingCondition<
   TSelection extends FieldSet | undefined,
   TBranch extends 'from' | 'top',
 > = SQL | undefined | ((aliases: SelectQueryBase<TTable, TSelection, TBranch>['_']['selection']) => SQL | undefined);
-type OrderByPreserved<TQuery, TTable extends MsSqlTable | Subquery> = Omit<TQuery, 'orderBy'> & {
-  orderBy(builder: OrderByCallback<TTable>): Omit<OrderByPreserved<TQuery, TTable>, 'orderBy'>;
-  orderBy(...columns: OrderByInput[]): Omit<OrderByPreserved<TQuery, TTable>, 'orderBy'>;
-};
+type OrderByPreserved<TQuery, TTable extends MsSqlTable | Subquery> = Omit<TQuery, 'orderBy'> &
+  SetOperatorNoLockJoins<TQuery, TTable> & {
+    orderBy(builder: OrderByCallback<TTable>): Omit<OrderByPreserved<TQuery, TTable>, 'orderBy'>;
+    orderBy(...columns: OrderByInput[]): Omit<OrderByPreserved<TQuery, TTable>, 'orderBy'>;
+  };
 type SelectSetOperatorMethod<
   TQuery extends { readonly _: { readonly result: any[] }; union: (...args: any[]) => any },
   TTable extends MsSqlTable | Subquery,
@@ -1533,12 +1628,12 @@ type SelectSetOperatorMethod<
     | SetOperatorRightSelect<TValue, TQuery['_']['result']>
 ) => OrderByPreserved<ReturnType<TQuery['union']>, TTable>;
 type DynamicSelect<
-  TQuery extends { readonly _: { readonly selection: unknown }; $dynamic: (...args: any[]) => any },
+  TQuery extends AnyMsSqlSelectQueryBuilder,
   TTable extends MsSqlTable | Subquery,
 > = Omit<
   ReturnType<TQuery['$dynamic']>,
   'where' | 'groupBy' | 'orderBy' | 'having' | 'offset' | 'fetch' | '$dynamic'
-> & {
+> & NoLockJoinMethods<TTable, undefined, TQuery['_']['branch'], ReturnType<TQuery['$dynamic']>, true> & {
   where(condition: TableWhere<TTable>): DynamicSelect<TQuery, TTable>;
   groupBy(builder: (aliases: TQuery['_']['selection']) => OrderByValue | OrderByValue[]): DynamicSelect<TQuery, TTable>;
   groupBy(...columns: OrderByValue[]): DynamicSelect<TQuery, TTable>;
@@ -1633,6 +1728,43 @@ type JoinedSelect<
 > &
   SelectJoinMethods<TTable, TSelection, TBranch, JoinedQuery<TQuery, TKind, TJoinedTable>> &
   SelectClauseMethods<TTable, TSelection, TBranch>;
+type JoinKinds = {
+  innerJoin: 'inner';
+  leftJoin: 'left';
+  rightJoin: 'right';
+  crossJoin: 'cross';
+  fullJoin: 'full';
+  outerApply: 'left';
+  crossApply: 'cross';
+};
+
+type NoLockJoinMethods<
+  TTable extends MsSqlTable | Subquery,
+  TSelection extends FieldSet | undefined,
+  TBranch extends 'from' | 'top',
+  TQuery extends AnyMsSqlSelectQueryBuilder,
+  TDynamic extends boolean = false,
+> = {
+  [K in keyof JoinKinds as `${K}NoLock`]: <TCurrent, TJoinedTable extends MsSqlTable>(
+    this: TCurrent,
+    table: TJoinedTable,
+    ...condition: K extends 'crossJoin' | 'outerApply' | 'crossApply'
+      ? [on?: undefined]
+      : [on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>]
+  ) => TDynamic extends true
+    ? DynamicSelect<MsSqlJoin<TQuery, true, JoinKinds[K], TJoinedTable>, TTable>
+    : PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, JoinKinds[K], TQuery>>;
+};
+
+type SetOperatorNoLockJoins<TQuery, TTable extends MsSqlTable | Subquery> = TQuery extends {
+  readonly _: AnyMsSqlSelectQueryBuilder['_'];
+}
+  ? Pick<
+      NoLockJoinMethods<TTable, undefined, TQuery['_']['branch'], RestoreSelect<TQuery>>,
+      `${Extract<keyof TQuery, keyof JoinKinds>}NoLock`
+    >
+  : {};
+
 type SelectJoinMethods<
   TTable extends MsSqlTable | Subquery,
   TSelection extends FieldSet | undefined,
@@ -1673,7 +1805,7 @@ type SelectJoinMethods<
     table: TJoinedTable,
     on: JoinCondition<TTable, TSelection, TBranch, TJoinedTable>
   ): PreserveSelectClauses<TCurrent, JoinedSelect<TTable, TSelection, TBranch, TJoinedTable, 'cross', TQuery>>;
-};
+} & NoLockJoinMethods<TTable, TSelection, TBranch, TQuery>;
 
 type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<
   SelectQueryBase<TTable, TSelection, 'top'>,
@@ -1838,6 +1970,12 @@ type TableConditionQuery<TTable extends MsSqlTable> = {
   or(...conditions: (SQLWrapper | false | undefined)[]): SQL | undefined;
 };
 type BaseWhere<TQuery> = SQL | undefined | ((query: WhereQuery<TQuery>) => SQL | undefined);
+
+type FindArguments<TTable extends MsSqlTable, AD extends MsSqlAddData<TTable>, ED extends MsSqlEditData<TTable>, AR> = [
+  aliasOrFieldsOrWhere: unknown,
+  fieldsOrWhere?: unknown,
+  where?: BaseWhere<MsSqlQuery<TTable, AD, ED, AR>>,
+];
 
 type FieldSet = SelectedFields<MsSqlColumn, MsSqlTable>;
 type MixedSelection<TTable extends MsSqlTable> = Record<

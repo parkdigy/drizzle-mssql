@@ -160,6 +160,20 @@ const u = db.a.users('u');
 const aliasedCountQuery = db.selectCount(u, 'count_val').where(q => q.gt({ id: 1 }));
 ```
 
+#### 테이블별 `WITH (NOLOCK)`
+
+`selectNoLock`, `selectDistinctNoLock`, `selectCountNoLock`은 연결과 쿼리 객체에서 사용할 수 있으며, `FROM`의 테이블에 힌트를 붙입니다. 쿼리 객체의 `findNoLock`, `findByPrimaryKeyNoLock`, `countNoLock`, `existsNoLock`, `notExistsNoLock`과 기본 키 존재 확인 메서드도 같은 방식으로 동작합니다.
+
+```ts
+const p = db.a.posts('p');
+const rows = await user.selectNoLock(['id'])
+  .leftJoinNoLock(p, (q) => q.eq({ userId: q.t.id }));
+const found = await user.findByPrimaryKeyNoLock(['id', 'name'], id);
+const counts = await db.selectCountNoLock('users', 'total').where((q) => q.gt({ id: 1 }));
+```
+
+`innerJoinNoLock`, `leftJoinNoLock`, `rightJoinNoLock`, `fullJoinNoLock`, `crossJoinNoLock`, `outerApplyNoLock`, `crossApplyNoLock`은 해당 JOIN 또는 APPLY의 테이블에만 힌트를 붙입니다. 조건에 따라 켜려면 `db.noLock(table, enabled)`을 일반 조회나 JOIN에 전달할 수 있습니다. 서브쿼리에서는 내부의 실제 테이블에 힌트를 지정하세요.
+
 `select`의 첫 인자로 `.as()`가 반환한 서브쿼리도 전달할 수 있습니다. 서브쿼리에서 선택한 컬럼만 외부 조회에 사용할 수 있습니다.
 
 ```ts

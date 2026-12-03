@@ -7,6 +7,7 @@ import { sum, sumDistinct, avg, avgDistinct, sumNumber, sumBoolean, sumString, s
 import * as native from 'drizzle-orm';
 import { type MsSqlAliases } from './alias.js';
 import { type MsSqlSchemaConditions } from './conditions.js';
+import { noLock } from './noLock.js';
 import { TableColumns } from './columns.js';
 import type { MsSqlColumnName } from './@types/index.js';
 import { MsSqlQuery, type SelectCountFrom, type SelectFrom, type SelectInput, type ResolveSelectInput, type SubquerySelectInput, type ResolveSubquerySelectInput } from './MsSqlQuery.js';
@@ -40,6 +41,7 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
     s: TSchema;
     a: MsSqlAliases<TSchema>;
     col: typeof TableColumns;
+    noLock: typeof noLock;
     alias: typeof alias;
     coalesce: typeof coalesce;
     coalesceNumber: typeof coalesceNumber;
@@ -54,9 +56,12 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
     paginate: MsSqlConnection<TSchema>['paginate'];
     close: MsSqlConnection<TSchema>['close'];
     select<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>]>(table: TSource, ...args: TArgs): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
+    selectNoLock<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>]>(table: TSource, ...args: TArgs): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
     select<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
     selectCount<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends [name?: string]>(table: TSource, ...args: TArgs): SelectCountFrom<SelectTable<TSchema, TSource>, TArgs[0]>;
+    selectCountNoLock<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends [name?: string]>(table: TSource, ...args: TArgs): SelectCountFrom<SelectTable<TSchema, TSource>, TArgs[0]>;
     selectDistinct<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>]>(table: TSource, ...args: TArgs): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
+    selectDistinctNoLock<TSource extends (keyof TSchema & string) | MsSqlTable, const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>]>(table: TSource, ...args: TArgs): SelectFrom<SelectTable<TSchema, TSource>, ResolveSelectInput<SelectTable<TSchema, TSource>, TArgs[0]>>;
     selectDistinct<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
     query<TTable extends MsSqlTable>(table: TTable): MsSqlQuery<TTable>;
 }

@@ -1,4 +1,4 @@
-import*as native from'drizzle-orm';import {sql,is,SQL,avg as avg$1,avgDistinct as avgDistinct$1,max as max$1,min as min$1,sum as sum$1,sumDistinct as sumDistinct$1,Subquery,isTable,getTableColumns,asc as asc$1,desc as desc$1,count,eq,and,or,defineRelations}from'drizzle-orm';export{asc,count,countDistinct,desc,exists,not,notExists}from'drizzle-orm';import {getMsSqlConnectionParams,drizzle}from'drizzle-orm/node-mssql';import mssql from'mssql';import {MsSqlTable,mssqlTable as mssqlTable$1,primaryKey as primaryKey$1,getTableConfig,MsSqlSelectBase,MsSqlColumn,alias as alias$1}from'drizzle-orm/mssql-core';export{bigint,binary,bit,char,check,customType,date,datetime,datetime2,datetimeoffset,decimal,float,foreignKey,index,int,mssqlSchema,mssqlTableCreator,mssqlView,nchar,ntext,numeric,nvarchar,real,smallint,text,time,tinyint,unique,uniqueIndex,varbinary,varchar}from'drizzle-orm/mssql-core';import {AsyncLocalStorage}from'node:async_hooks';import {alias}from'drizzle-orm/mssql-core/alias';import {MsSqlColumnBuilder}from'drizzle-orm/mssql-core/columns/common';/******************************************************************************
+import*as native from'drizzle-orm';import {sql,is,SQL,avg as avg$1,avgDistinct as avgDistinct$1,max as max$1,min as min$1,sum as sum$1,sumDistinct as sumDistinct$1,StringChunk,Subquery,isTable,getTableColumns,asc as asc$1,desc as desc$1,count,eq,and,or,defineRelations}from'drizzle-orm';export{asc,count,countDistinct,desc,exists,not,notExists}from'drizzle-orm';import {getMsSqlConnectionParams,drizzle}from'drizzle-orm/node-mssql';import mssql from'mssql';import {MsSqlTable,MsSqlSelectBase,mssqlTable as mssqlTable$1,primaryKey as primaryKey$1,getTableConfig,MsSqlColumn,alias as alias$1}from'drizzle-orm/mssql-core';export{bigint,binary,bit,char,check,customType,date,datetime,datetime2,datetimeoffset,decimal,float,foreignKey,index,int,mssqlSchema,mssqlTableCreator,mssqlView,nchar,ntext,numeric,nvarchar,real,smallint,text,time,tinyint,unique,uniqueIndex,varbinary,varchar}from'drizzle-orm/mssql-core';import {AsyncLocalStorage}from'node:async_hooks';import {alias}from'drizzle-orm/mssql-core/alias';import {MsSqlColumnBuilder}from'drizzle-orm/mssql-core/columns/common';/******************************************************************************
 Copyright (c) Microsoft Corporation.
 
 Permission to use, copy, modify, and/or distribute this software for any
@@ -286,6 +286,77 @@ function max(expression) {
         or: logicalOperator('or'),
     };
     return conditions;
+}const hintedTables = new WeakMap();
+const configuredBuilders = new WeakSet();
+function noLock(table, enabled = true) {
+    var _a;
+    if (!is(table, MsSqlTable))
+        throw new TypeError('noLock: expected a SQL Server table.');
+    if (!enabled)
+        return ((_a = hintedTables.get(table)) !== null && _a !== void 0 ? _a : table);
+    if (hintedTables.has(table))
+        return table;
+    const reference = new Proxy(table, {});
+    hintedTables.set(reference, table);
+    return reference;
+}
+function requireNoLockTable(table) {
+    if (!is(table, MsSqlTable))
+        throw new TypeError('NoLock: expected a SQL Server table.');
+}
+function hasNoLock(table) {
+    return is(table, MsSqlTable) && hintedTables.has(table);
+}
+function configureSelectNoLock(query, from) {
+    if (configuredBuilders.has(query) || !is(query, MsSqlSelectBase))
+        return;
+    configuredBuilders.add(query);
+    const builder = query;
+    const dialect = builder.dialect;
+    // 읽기 빌더의 dialect만 확장해 toSQL(), as(), prepare()에서 같은 SQL을 사용한다.
+    builder.dialect = Object.create(dialect, {
+        buildSelectQuery: {
+            value(config) {
+                var _a;
+                const fromHint = from || hasNoLock(config.table);
+                const joins = (_a = config.joins) === null || _a === void 0 ? void 0 : _a.map(({ table }) => hasNoLock(table));
+                if (!fromHint && !(joins === null || joins === void 0 ? void 0 : joins.some(Boolean)))
+                    return dialect.buildSelectQuery(config);
+                if (!config.setOperators.length)
+                    return addHints(dialect.buildSelectQuery(config), fromHint, joins);
+                // UNION 등의 왼쪽 SELECT에 먼저 적용하고 오른쪽은 각 빌더에서 렌더링한다.
+                const renderer = Object.create(dialect, {
+                    buildSetOperations: {
+                        value: ((left, fields, cast, operators) => dialect.buildSetOperations(addHints(left, fromHint, joins), fields, cast, operators)),
+                    },
+                });
+                return dialect.buildSelectQuery.call(renderer, config);
+            },
+        },
+    });
+}
+function isChunkText(chunk, text) {
+    return is(chunk, StringChunk) && chunk.value === text;
+}
+function addHints(statement, from, joins = []) {
+    // Drizzle MSSQL rc.5는 FROM 키워드, 테이블, JOIN 묶음을 개별 SQL chunk로 렌더링한다.
+    const chunks = statement.queryChunks;
+    const fromIndex = chunks.findIndex((chunk) => isChunkText(chunk, ' from '));
+    const joinBlock = chunks[fromIndex + 2];
+    if (fromIndex < 0 || !is(joinBlock, SQL))
+        throw new Error('NoLock: unsupported SELECT layout.');
+    const joinStatements = joinBlock.queryChunks.filter((chunk) => is(chunk, SQL));
+    if (joinStatements.length !== joins.length)
+        throw new Error('NoLock: unsupported JOIN layout.');
+    for (const [index, join] of joinStatements.entries()) {
+        if (!joins[index])
+            continue;
+        const on = join.queryChunks.findIndex((chunk) => is(chunk, SQL) && isChunkText(chunk.queryChunks[0], ' on '));
+        join.queryChunks.splice(on < 0 ? join.queryChunks.length : on, 0, sql ` with (nolock)`);
+    }
+    if (from)
+        chunks.splice(fromIndex + 2, 0, sql ` with (nolock)`);
+    return statement;
 }function TableColumns(first, ...rest) {
     if (isColumnGroup(first)) {
         const result = {};
@@ -387,6 +458,8 @@ class MsSqlQuery {
         this.current = current;
         this.getTimestamp = getTimestamp;
         this.drizzle = Object.assign(Object.assign({}, createConditions({})), { sqlNumber: (value) => sql `${value}`.mapWith(Number) });
+        this.findNoLock = ((...args) => this.findQuery(true, args));
+        this.findByPrimaryKeyNoLock = ((...args) => this.findByPrimaryKeyQuery(true, args));
         this.t = table;
     }
     coalesce(first, fallback, decoder) {
@@ -523,6 +596,9 @@ class MsSqlQuery {
     select(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, false);
     }
+    selectNoLock(fieldsOrAlias, fields) {
+        return this.buildSelectQuery(fieldsOrAlias, fields, false, true);
+    }
     /********************************************************************************************************************
      * selectCount
      * ******************************************************************************************************************/
@@ -530,16 +606,25 @@ class MsSqlQuery {
         const [name = 'cnt'] = args;
         return this.select(() => ({ [name]: count() }));
     }
+    selectCountNoLock(...args) {
+        const [name = 'cnt'] = args;
+        return this.selectNoLock(() => ({ [name]: count() }));
+    }
     selectDistinct(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, true);
+    }
+    selectDistinctNoLock(fieldsOrAlias, fields) {
+        return this.buildSelectQuery(fieldsOrAlias, fields, true, true);
     }
     /********************************************************************************************************************
      * (PRIVATE) buildSelectQuery
      * ******************************************************************************************************************/
-    buildSelectQuery(fieldsOrAlias, fields, distinct) {
+    buildSelectQuery(fieldsOrAlias, fields, distinct, fromNoLock = false) {
         const tx = this.getTx();
         const isAlias = isTable(fieldsOrAlias) || is(fieldsOrAlias, Subquery);
         const table = isAlias ? fieldsOrAlias : this.t;
+        if (fromNoLock)
+            requireNoLockTable(table);
         const selectedFields = this.resolveFields(isAlias ? fields : fieldsOrAlias, table);
         const selectBuilder = distinct
             ? tx.selectDistinct(selectedFields !== null && selectedFields !== void 0 ? selectedFields : sourceColumns(table))
@@ -552,6 +637,8 @@ class MsSqlQuery {
             if (enhancedQueries.has(query))
                 return query;
             enhancedQueries.add(query);
+            if (fromNoLock || hasNoLock(table))
+                configureSelectNoLock(query, fromNoLock);
             const builder = query;
             const originalWhere = builder.where.bind(query);
             const orderBy = query.orderBy;
@@ -702,30 +789,41 @@ class MsSqlQuery {
                     return result === query ? query : enhance(result);
                 };
             }
-            const crossJoin = query.crossJoin;
-            if (typeof crossJoin === 'function') {
-                enhancements.crossJoin = (joinedTable) => enhance(Reflect.apply(crossJoin, query, [joinedTable]));
-            }
-            for (const joinMethod of ['innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'outerApply', 'crossApply']) {
+            for (const joinMethod of ['innerJoin', 'leftJoin', 'rightJoin', 'fullJoin', 'crossJoin', 'outerApply', 'crossApply']) {
                 const join = query[joinMethod];
                 if (typeof join !== 'function')
                     continue;
-                enhancements[joinMethod] = (joinedTable, on) => {
-                    if (typeof on !== 'function' || (!isTable(joinedTable) && !is(joinedTable, Subquery))) {
-                        return enhance(Reflect.apply(join, query, [joinedTable, on]));
+                const invoke = (joinedTable, on) => {
+                    const condition = typeof on === 'function' && (isTable(joinedTable) || is(joinedTable, Subquery))
+                        ? () => on(conditionQuery(joinedTable, table))
+                        : on;
+                    const result = Reflect.apply(join, query, joinMethod === 'crossJoin' ? [joinedTable] : [joinedTable, condition]);
+                    if (hasNoLock(joinedTable) && typeof result === 'object' && result !== null) {
+                        configureSelectNoLock(result, fromNoLock);
                     }
-                    const joinQuery = conditionQuery(joinedTable, table);
-                    return enhance(Reflect.apply(join, query, [joinedTable, () => on(joinQuery)]));
+                    return enhance(result);
+                };
+                enhancements[joinMethod] = invoke;
+                enhancements[`${joinMethod}NoLock`] = (joinedTable, on) => {
+                    requireNoLockTable(joinedTable);
+                    if ((joinMethod === 'outerApply' || joinMethod === 'crossApply') && on !== undefined) {
+                        throw new TypeError('NoLock: APPLY does not accept an ON condition.');
+                    }
+                    return invoke(noLock(joinedTable), on);
                 };
             }
             return Object.assign(query, enhancements);
         };
         return enhance(selectBuilder.from(table));
     }
-    async find(aliasOrFieldsOrWhere, fieldsOrWhere, where) {
+    async find(...args) {
+        return this.findQuery(false, args);
+    }
+    async findQuery(noLock, args) {
+        const [aliasOrFieldsOrWhere, fieldsOrWhere, where] = args;
         const hasAlias = isTable(aliasOrFieldsOrWhere);
         const fieldsOrCondition = hasAlias ? fieldsOrWhere : aliasOrFieldsOrWhere;
-        const hasFields = arguments.length === (hasAlias ? 3 : 2);
+        const hasFields = args.length === (hasAlias ? 3 : 2);
         const isCondition = (value) => is(value, SQL) || typeof value === 'function';
         const table = hasAlias ? aliasOrFieldsOrWhere : this.t;
         const selectedFields = this.resolveFields(!hasFields && isCondition(fieldsOrCondition) ? undefined : fieldsOrCondition, table);
@@ -741,6 +839,8 @@ class MsSqlQuery {
             throw new Error('find: the where callback must return SQL or undefined.');
         }
         const builder = (() => {
+            if (noLock)
+                return this.buildSelectQuery(table, selectedFields, false, true);
             if (hasAlias) {
                 const alias = aliasOrFieldsOrWhere;
                 if (selectedFields === undefined) {
@@ -755,14 +855,19 @@ class MsSqlQuery {
         const [result] = await builder.top(1).where(condition);
         return result;
     }
-    async findByPrimaryKey(fieldsOrKey, key) {
-        const hasFields = arguments.length === 2;
+    async findByPrimaryKey(...args) {
+        return this.findByPrimaryKeyQuery(false, args);
+    }
+    async findByPrimaryKeyQuery(noLock, args) {
+        const [fieldsOrKey, key] = args;
+        const hasFields = args.length === 2;
         const primaryKeyValue = hasFields ? key : fieldsOrKey;
         const condition = this.primaryKeyCondition(primaryKeyValue, 'findByPrimaryKey');
+        const find = (noLock ? this.findNoLock : this.find).bind(this);
         if (hasFields) {
-            return this.find(this.resolveFields(fieldsOrKey), condition);
+            return find(this.resolveFields(fieldsOrKey), condition);
         }
-        return this.find(condition);
+        return find(condition);
     }
     /********************************************************************************************************************
      * primaryKeyCondition
@@ -811,11 +916,19 @@ class MsSqlQuery {
      * exists
      * ******************************************************************************************************************/
     async exists(where) {
+        return this.existsQuery(false, where);
+    }
+    async existsNoLock(where) {
+        return this.existsQuery(true, where);
+    }
+    async existsQuery(noLock, where) {
         const condition = typeof where === 'function' ? where(this) : where;
         if (condition !== undefined && !is(condition, SQL)) {
             throw new Error('exists: the where callback must return SQL or undefined.');
         }
-        const [result] = await this.select({ matched: this.drizzle.sqlNumber(1) })
+        const fields = { matched: this.drizzle.sqlNumber(1) };
+        const select = noLock ? this.selectNoLock(fields) : this.select(fields);
+        const [result] = await select
             .where(condition)
             .orderBy(sql `(select 0)`)
             .offset(0)
@@ -829,11 +942,17 @@ class MsSqlQuery {
         const result = await this.findByPrimaryKey({ matched: this.drizzle.sqlNumber(1) }, key);
         return result !== undefined;
     }
+    async existsByPrimaryKeyNoLock(key) {
+        return (await this.findByPrimaryKeyNoLock({ matched: this.drizzle.sqlNumber(1) }, key)) !== undefined;
+    }
     /********************************************************************************************************************
      * notExists
      * ******************************************************************************************************************/
     async notExists(where) {
         return !(await this.exists(where));
+    }
+    async notExistsNoLock(where) {
+        return !(await this.existsNoLock(where));
     }
     /********************************************************************************************************************
      * notExistsByPrimaryKey
@@ -841,16 +960,26 @@ class MsSqlQuery {
     async notExistsByPrimaryKey(key) {
         return !(await this.existsByPrimaryKey(key));
     }
+    async notExistsByPrimaryKeyNoLock(key) {
+        return !(await this.existsByPrimaryKeyNoLock(key));
+    }
     /********************************************************************************************************************
      * count
      * ******************************************************************************************************************/
     async count(where) {
+        return this.countQuery(false, where);
+    }
+    async countNoLock(where) {
+        return this.countQuery(true, where);
+    }
+    async countQuery(noLock, where) {
         var _a;
         const condition = typeof where === 'function' ? where(this) : where;
         if (condition !== undefined && !is(condition, SQL)) {
             throw new Error('count: the where callback must return SQL or undefined.');
         }
-        const [row] = await this.selectCount().where(condition);
+        const builder = noLock ? this.selectCountNoLock() : this.selectCount();
+        const [row] = await builder.where(condition);
         return (_a = row === null || row === void 0 ? void 0 : row.cnt) !== null && _a !== void 0 ? _a : 0;
     }
     /********************************************************************************************************************
@@ -1354,21 +1483,34 @@ function drizzleMsSql(options) {
             throw new Error(`${operation}: unknown table "${tableOrName}".`);
         return table;
     }
-    function selectSource(tableOrName, fields, distinct) {
-        const table = resolveSelectSource(tableOrName, distinct ? 'selectDistinct' : 'select');
+    function selectSource(tableOrName, fields, operation) {
+        let table = resolveSelectSource(tableOrName, operation);
+        if (operation === 'selectNoLock' || operation === 'selectDistinctNoLock') {
+            requireNoLockTable(table);
+            table = noLock(table);
+        }
+        const distinct = operation === 'selectDistinct' || operation === 'selectDistinctNoLock';
         const query = new MsSqlQuery(table, connection.current);
         if (is(table, native.Subquery)) {
             return distinct ? query.selectDistinct(table, fields) : query.select(table, fields);
         }
         return distinct ? query.selectDistinct(fields) : query.select(fields);
     }
-    function select(table, fields) { return selectSource(table, fields, false); }
-    function selectDistinct(table, fields) { return selectSource(table, fields, true); }
-    function selectCount(tableOrName, name) {
-        const table = resolveSelectSource(tableOrName, 'selectCount');
-        return new MsSqlQuery(table, connection.current).selectCount(name);
+    function select(table, fields) { return selectSource(table, fields, 'select'); }
+    function selectDistinct(table, fields) { return selectSource(table, fields, 'selectDistinct'); }
+    function selectNoLock(table, fields) {
+        return selectSource(table, fields, 'selectNoLock');
     }
-    return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, selectCount: selectCount, asc,
+    function selectDistinctNoLock(table, fields) {
+        return selectSource(table, fields, 'selectDistinctNoLock');
+    }
+    function selectCount(tableOrName, name, hinted = false) {
+        const table = resolveSelectSource(tableOrName, hinted ? 'selectCountNoLock' : 'selectCount');
+        const query = new MsSqlQuery(table, connection.current);
+        return hinted ? query.selectCountNoLock(name) : query.selectCount(name);
+    }
+    return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, selectCount: ((table, name) => selectCount(table, name)), selectNoLock: selectNoLock, selectDistinctNoLock: selectDistinctNoLock, selectCountNoLock: ((table, name) => selectCount(table, name, true)), noLock,
+        asc,
         desc, count: native.count, countDistinct: native.countDistinct, avg,
         avgDistinct,
         sum,
