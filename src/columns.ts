@@ -95,9 +95,12 @@ export type MsSqlSelectedNamedColumns<
 /********************************************************************************************************************
  * MsSqlColumnGroup
  * ******************************************************************************************************************/
-type MsSqlColumnGroup = readonly [MsSqlTable, ...string[]];
-
 type MsSqlSubqueryFields<T extends Subquery> = T['_']['selectedFields'];
+type MsSqlSubqueryColumnName<T extends Subquery> = keyof MsSqlSubqueryFields<T> & string;
+type MsSqlColumnGroup = readonly [MsSqlTable | Subquery, ...string[]];
+type MsSqlGroupColumnName<T extends MsSqlColumnGroup[0]> = T extends Subquery
+  ? MsSqlSubqueryColumnName<T>
+  : MsSqlColumnSelectionName<Extract<T, MsSqlTable>>;
 
 /********************************************************************************************************************
  * MsSqlGroupColumns
@@ -106,7 +109,11 @@ type MsSqlGroupColumns<G extends MsSqlColumnGroup> = G extends readonly [infer T
   ? N extends readonly []
     ? MsSqlSelectedTableColumns<T>
     : MsSqlSelectedNamedColumns<T, Extract<N, readonly string[]>>
-  : never;
+  : G extends readonly [infer T extends Subquery, ...infer N]
+    ? N extends readonly []
+      ? MsSqlSubqueryFields<T>
+      : Pick<MsSqlSubqueryFields<T>, Extract<N[number], MsSqlSubqueryColumnName<T>>>
+    : never;
 
 /********************************************************************************************************************
  * MsSqlMergedGroupColumns
@@ -121,6 +128,10 @@ type MsSqlMergedGroupColumns<G extends readonly MsSqlColumnGroup[], Result = {}>
 /********************************************************************************************************************
  * MsSqlTableColumns
  * ******************************************************************************************************************/
+export function TableColumns<T extends Subquery, N extends MsSqlSubqueryColumnName<T>>(
+  // 튜플의 각 문자열에서 전체 컬럼명을 제안하고 반환 타입에는 입력한 이름만 남긴다.
+  group: readonly [T, ...(N | MsSqlSubqueryColumnName<T>)[]]
+): Pick<MsSqlSubqueryFields<T>, N>;
 export function TableColumns<
   A extends MsSqlTable,
   const AN extends readonly MsSqlColumnSelectionName<A>[],
@@ -384,69 +395,31 @@ export function TableColumns<const T extends readonly [MsSqlColumn, ...MsSqlColu
 ): MsSqlSelectedColumns<T>;
 export function TableColumns<const G extends readonly [MsSqlColumnGroup, ...MsSqlColumnGroup[]]>(
   ...groups: G & {
-    [I in keyof G]: readonly [G[I][0], ...MsSqlColumnSelectionName<G[I][0]>[]];
+    [I in keyof G]: readonly [G[I][0], ...MsSqlGroupColumnName<G[I][0]>[]];
   }
 ): MsSqlMergedGroupColumns<G>;
 export function TableColumns<T extends Subquery>(subquery: T): MsSqlSubqueryFields<T>;
-export function TableColumns<T extends Subquery, N extends keyof MsSqlSubqueryFields<T> & string>(
+export function TableColumns<T extends Subquery, N extends MsSqlSubqueryColumnName<T>>(
   subquery: T,
   // 이미 선택한 N으로 후보를 좁히지 않고, 반환 타입에는 지정한 이름만 추론한다.
-  ...names: (N | NoInfer<keyof MsSqlSubqueryFields<T> & string>)[]
+  ...names: (N | NoInfer<MsSqlSubqueryColumnName<T>>)[]
 ): Pick<MsSqlSubqueryFields<T>, N>;
 export function TableColumns(
   first: MsSqlTable | Subquery | MsSqlColumn | readonly MsSqlColumn[] | MsSqlColumnGroup,
   ...rest: (MsSqlColumn | string | MsSqlColumnGroup)[]
 ): Record<string, MsSqlColumn | SQL.Aliased> {
-  if (Array.isArray(first) && isTable(first[0])) {
+  if (isColumnGroup(first)) {
     const result: Record<string, MsSqlColumn | SQL.Aliased> = {};
     for (const group of [first, ...rest]) {
-      if (!Array.isArray(group) || !isTable(group[0])) {
-        throw new Error('columns: expected a table/column-name tuple.');
+      if (!isColumnGroup(group)) {
+        throw new Error('columns: expected a table or subquery with column names in a tuple.');
       }
-      Object.assign(
-        result,
-        TableColumns(group[0] as MsSqlTable, ...(group.slice(1) as MsSqlColumnSelectionName<MsSqlTable>[]))
-      );
+      const [source, ...names] = group;
+      Object.assign(result, selectSourceColumns(source, names));
     }
     return result;
   }
-  if (is(first, Subquery)) {
-    const subqueryFields = first._.selectedFields;
-    if (rest.length === 0) return subqueryFields as Record<string, MsSqlColumn | SQL.Aliased>;
-    const selected: Record<string, MsSqlColumn | SQL.Aliased> = {};
-    for (const selection of rest) {
-      if (typeof selection !== 'string') throw new Error('columns: expected a column name.');
-      const match = /^(.+?)\s+as\s+(.+)$/i.exec(selection.trim());
-      const name = (match?.[1] ?? selection).trim();
-      const alias = match?.[2]?.trim();
-      if (!Object.hasOwn(subqueryFields, name)) throw new Error(`columns: unknown column "${name}".`);
-      const field = subqueryFields[name] as MsSqlColumn | SQL.Aliased;
-      if (alias) selected[alias] = sql`${field}`.as(alias);
-      else selected[name] = field;
-    }
-    return selected;
-  }
-  if (isTable(first)) {
-    const tableColumns = getTableColumns(first);
-    if (rest.length === 0)
-      return Object.fromEntries(Object.values(tableColumns).map((column) => [column.name, column]));
-    const selected: Record<string, MsSqlColumn | SQL.Aliased> = {};
-    for (const selection of rest) {
-      if (typeof selection !== 'string') {
-        throw new Error('columns: expected a column name.');
-      }
-      const match = /^(.+?)\s+as\s+(.+)$/i.exec(selection.trim());
-      const name = (match?.[1] ?? selection).trim();
-      const alias = match?.[2]?.trim();
-      const column = tableColumns[name];
-      if (!Object.hasOwn(tableColumns, name) || column === undefined) {
-        throw new Error(`columns: unknown column "${name}".`);
-      }
-      if (alias) selected[alias] = sql`${column}`.as(alias);
-      else selected[column.name] = column;
-    }
-    return selected;
-  }
+  if (is(first, Subquery) || isTable(first)) return selectSourceColumns(first, rest);
 
   const columns = (Array.isArray(first) ? first : [first, ...rest]) as MsSqlColumn[];
   return Object.fromEntries(
@@ -455,4 +428,36 @@ export function TableColumns(
       return [column.name, column];
     })
   );
+}
+
+function isColumnGroup(value: unknown): value is MsSqlColumnGroup {
+  return Array.isArray(value) && (isTable(value[0]) || is(value[0], Subquery));
+}
+
+function selectSourceColumns(
+  source: MsSqlTable | Subquery,
+  names: readonly unknown[]
+): Record<string, MsSqlColumn | SQL.Aliased> {
+  const subquery = is(source, Subquery);
+  if (!subquery && names.length === 0) {
+    return Object.fromEntries(Object.values(getTableColumns(source)).map((column) => [column.name, column]));
+  }
+  const fields = (subquery ? source._.selectedFields : getTableColumns(source)) as Record<
+    string,
+    MsSqlColumn | SQL.Aliased
+  >;
+  if (names.length === 0) return fields;
+
+  const selected: Record<string, MsSqlColumn | SQL.Aliased> = {};
+  for (const selection of names) {
+    if (typeof selection !== 'string') throw new Error('columns: expected a column name.');
+    const match = /^(.+?)\s+as\s+(.+)$/i.exec(selection.trim());
+    const name = (match?.[1] ?? selection).trim();
+    const field = fields[name];
+    if (!Object.hasOwn(fields, name) || field === undefined) throw new Error(`columns: unknown column "${name}".`);
+    const alias = match?.[2]?.trim();
+    if (alias) selected[alias] = sql`${field}`.as(alias);
+    else selected[subquery ? name : (field as MsSqlColumn).name] = field;
+  }
+  return selected;
 }

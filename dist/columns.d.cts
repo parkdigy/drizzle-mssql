@@ -61,12 +61,14 @@ export type MsSqlSelectedNamedColumns<T extends MsSqlTable, N extends readonly s
 /********************************************************************************************************************
  * MsSqlColumnGroup
  * ******************************************************************************************************************/
-type MsSqlColumnGroup = readonly [MsSqlTable, ...string[]];
 type MsSqlSubqueryFields<T extends Subquery> = T['_']['selectedFields'];
+type MsSqlSubqueryColumnName<T extends Subquery> = keyof MsSqlSubqueryFields<T> & string;
+type MsSqlColumnGroup = readonly [MsSqlTable | Subquery, ...string[]];
+type MsSqlGroupColumnName<T extends MsSqlColumnGroup[0]> = T extends Subquery ? MsSqlSubqueryColumnName<T> : MsSqlColumnSelectionName<Extract<T, MsSqlTable>>;
 /********************************************************************************************************************
  * MsSqlGroupColumns
  * ******************************************************************************************************************/
-type MsSqlGroupColumns<G extends MsSqlColumnGroup> = G extends readonly [infer T extends MsSqlTable, ...infer N] ? N extends readonly [] ? MsSqlSelectedTableColumns<T> : MsSqlSelectedNamedColumns<T, Extract<N, readonly string[]>> : never;
+type MsSqlGroupColumns<G extends MsSqlColumnGroup> = G extends readonly [infer T extends MsSqlTable, ...infer N] ? N extends readonly [] ? MsSqlSelectedTableColumns<T> : MsSqlSelectedNamedColumns<T, Extract<N, readonly string[]>> : G extends readonly [infer T extends Subquery, ...infer N] ? N extends readonly [] ? MsSqlSubqueryFields<T> : Pick<MsSqlSubqueryFields<T>, Extract<N[number], MsSqlSubqueryColumnName<T>>> : never;
 /********************************************************************************************************************
  * MsSqlMergedGroupColumns
  * ******************************************************************************************************************/
@@ -79,6 +81,7 @@ type MsSqlMergedGroupColumns<G extends readonly MsSqlColumnGroup[], Result = {}>
 /********************************************************************************************************************
  * MsSqlTableColumns
  * ******************************************************************************************************************/
+export declare function TableColumns<T extends Subquery, N extends MsSqlSubqueryColumnName<T>>(group: readonly [T, ...(N | MsSqlSubqueryColumnName<T>)[]]): Pick<MsSqlSubqueryFields<T>, N>;
 export declare function TableColumns<A extends MsSqlTable, const AN extends readonly MsSqlColumnSelectionName<A>[], B extends MsSqlTable, const BN extends readonly MsSqlColumnSelectionName<B>[], C extends MsSqlTable, const CN extends readonly MsSqlColumnSelectionName<C>[], D extends MsSqlTable, const DN extends readonly MsSqlColumnSelectionName<D>[], E extends MsSqlTable, const EN extends readonly MsSqlColumnSelectionName<E>[], F extends MsSqlTable, const FN extends readonly MsSqlColumnSelectionName<F>[], G extends MsSqlTable, const GN extends readonly MsSqlColumnSelectionName<G>[], H extends MsSqlTable, const HN extends readonly MsSqlColumnSelectionName<H>[], I extends MsSqlTable, const IN extends readonly MsSqlColumnSelectionName<I>[], J extends MsSqlTable, const JN extends readonly MsSqlColumnSelectionName<J>[]>(a: readonly [A, ...AN], b: readonly [B, ...BN], c: readonly [C, ...CN], d: readonly [D, ...DN], e: readonly [E, ...EN], f: readonly [F, ...FN], g: readonly [G, ...GN], h: readonly [H, ...HN], i: readonly [I, ...IN], j: readonly [J, ...JN]): MsSqlMergedGroupColumns<readonly [
     readonly [A, ...AN],
     readonly [B, ...BN],
@@ -139,8 +142,8 @@ export declare function TableColumns<T extends MsSqlTable, N extends string>(tab
 export declare function TableColumns<const T extends readonly MsSqlColumn[]>(columns: T): MsSqlSelectedColumns<T>;
 export declare function TableColumns<const T extends readonly [MsSqlColumn, ...MsSqlColumn[]]>(...columns: T): MsSqlSelectedColumns<T>;
 export declare function TableColumns<const G extends readonly [MsSqlColumnGroup, ...MsSqlColumnGroup[]]>(...groups: G & {
-    [I in keyof G]: readonly [G[I][0], ...MsSqlColumnSelectionName<G[I][0]>[]];
+    [I in keyof G]: readonly [G[I][0], ...MsSqlGroupColumnName<G[I][0]>[]];
 }): MsSqlMergedGroupColumns<G>;
 export declare function TableColumns<T extends Subquery>(subquery: T): MsSqlSubqueryFields<T>;
-export declare function TableColumns<T extends Subquery, N extends keyof MsSqlSubqueryFields<T> & string>(subquery: T, ...names: (N | NoInfer<keyof MsSqlSubqueryFields<T> & string>)[]): Pick<MsSqlSubqueryFields<T>, N>;
+export declare function TableColumns<T extends Subquery, N extends MsSqlSubqueryColumnName<T>>(subquery: T, ...names: (N | NoInfer<MsSqlSubqueryColumnName<T>>)[]): Pick<MsSqlSubqueryFields<T>, N>;
 export {};
