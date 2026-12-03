@@ -70,6 +70,9 @@ interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> exten
     source: TSource,
     ...args: TArgs
   ): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
+  selectCount<TSource extends (keyof TSchema & string) | MsSqlTable>(
+    table: TSource
+  ): ReturnType<MsSqlQuery<SelectTable<TSchema, TSource>>['selectCount']>;
   selectDistinct<
     TSource extends (keyof TSchema & string) | MsSqlTable,
     const TArgs extends readonly [fields?: SelectInput<SelectTable<TSchema, TSource>>],
@@ -273,9 +276,16 @@ export function drizzleMsSql<TSchema extends Record<string, MsSqlTable>>(
   options: DrizzleMsSqlOptions<TSchema>
 ): DrizzleMsSql<TSchema> {
   const connection = createConnection(options);
-  function selectSource(tableOrName: string | MsSqlTable | Subquery, fields: unknown, distinct: boolean): unknown {
+  function resolveSelectSource<TSource extends MsSqlTable | Subquery>(
+    tableOrName: string | TSource,
+    operation: 'select' | 'selectDistinct' | 'selectCount'
+  ) {
     const table = typeof tableOrName === 'string' ? options.schema[tableOrName] : tableOrName;
-    if (!table) throw new Error(`${distinct ? 'selectDistinct' : 'select'}: unknown table "${tableOrName}".`);
+    if (!table) throw new Error(`${operation}: unknown table "${tableOrName}".`);
+    return table;
+  }
+  function selectSource(tableOrName: string | MsSqlTable | Subquery, fields: unknown, distinct: boolean): unknown {
+    const table = resolveSelectSource(tableOrName, distinct ? 'selectDistinct' : 'select');
     const query = new MsSqlQuery(table as MsSqlTable, connection.current);
     if (is(table, native.Subquery)) {
       return distinct ? query.selectDistinct(table, fields as SubquerySelectInput<Subquery>) : query.select(table, fields as SubquerySelectInput<Subquery>);
@@ -284,9 +294,14 @@ export function drizzleMsSql<TSchema extends Record<string, MsSqlTable>>(
   }
   function select(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, false); }
   function selectDistinct(table: string | MsSqlTable | Subquery, fields?: unknown): unknown { return selectSource(table, fields, true); }
+  function selectCount(tableOrName: string | MsSqlTable) {
+    const table = resolveSelectSource(tableOrName, 'selectCount');
+    return new MsSqlQuery(table, connection.current).selectCount();
+  }
   return {
     select: select as MsSqlDatabaseHelpers<TSchema>['select'],
     selectDistinct: selectDistinct as MsSqlDatabaseHelpers<TSchema>['selectDistinct'],
+    selectCount: selectCount as MsSqlDatabaseHelpers<TSchema>['selectCount'],
     asc,
     desc,
     count: native.count,

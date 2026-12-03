@@ -523,6 +523,12 @@ class MsSqlQuery {
     select(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, false);
     }
+    /********************************************************************************************************************
+     * selectCount
+     * ******************************************************************************************************************/
+    selectCount() {
+        return this.select(() => ({ cnt: native.count() }));
+    }
     selectDistinct(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, true);
     }
@@ -843,7 +849,7 @@ class MsSqlQuery {
         if (condition !== undefined && !native.is(condition, native.SQL)) {
             throw new Error('count: the where callback must return SQL or undefined.');
         }
-        const [row] = await this.select({ cnt: native.count() }).where(condition);
+        const [row] = await this.selectCount().where(condition);
         return (_a = row === null || row === void 0 ? void 0 : row.cnt) !== null && _a !== void 0 ? _a : 0;
     }
     /********************************************************************************************************************
@@ -1340,10 +1346,14 @@ function createConnection(options) {
 }
 function drizzleMsSql(options) {
     const connection = createConnection(options);
-    function selectSource(tableOrName, fields, distinct) {
+    function resolveSelectSource(tableOrName, operation) {
         const table = typeof tableOrName === 'string' ? options.schema[tableOrName] : tableOrName;
         if (!table)
-            throw new Error(`${distinct ? 'selectDistinct' : 'select'}: unknown table "${tableOrName}".`);
+            throw new Error(`${operation}: unknown table "${tableOrName}".`);
+        return table;
+    }
+    function selectSource(tableOrName, fields, distinct) {
+        const table = resolveSelectSource(tableOrName, distinct ? 'selectDistinct' : 'select');
         const query = new MsSqlQuery(table, connection.current);
         if (native.is(table, native__namespace.Subquery)) {
             return distinct ? query.selectDistinct(table, fields) : query.select(table, fields);
@@ -1352,7 +1362,11 @@ function drizzleMsSql(options) {
     }
     function select(table, fields) { return selectSource(table, fields, false); }
     function selectDistinct(table, fields) { return selectSource(table, fields, true); }
-    return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, asc,
+    function selectCount(tableOrName) {
+        const table = resolveSelectSource(tableOrName, 'selectCount');
+        return new MsSqlQuery(table, connection.current).selectCount();
+    }
+    return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, selectCount: selectCount, asc,
         desc, count: native__namespace.count, countDistinct: native__namespace.countDistinct, avg,
         avgDistinct,
         sum,

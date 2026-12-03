@@ -1,4 +1,4 @@
-import*as native from'drizzle-orm';import {sql,is,SQL,avg as avg$1,avgDistinct as avgDistinct$1,max as max$1,min as min$1,sum as sum$1,sumDistinct as sumDistinct$1,Subquery,isTable,getTableColumns,asc as asc$1,desc as desc$1,eq,and,count,or,defineRelations}from'drizzle-orm';export{asc,count,countDistinct,desc,exists,not,notExists}from'drizzle-orm';import {getMsSqlConnectionParams,drizzle}from'drizzle-orm/node-mssql';import mssql from'mssql';import {MsSqlTable,mssqlTable as mssqlTable$1,primaryKey as primaryKey$1,getTableConfig,MsSqlSelectBase,MsSqlColumn,alias as alias$1}from'drizzle-orm/mssql-core';export{bigint,binary,bit,char,check,customType,date,datetime,datetime2,datetimeoffset,decimal,float,foreignKey,index,int,mssqlSchema,mssqlTableCreator,mssqlView,nchar,ntext,numeric,nvarchar,real,smallint,text,time,tinyint,unique,uniqueIndex,varbinary,varchar}from'drizzle-orm/mssql-core';import {AsyncLocalStorage}from'node:async_hooks';import {alias}from'drizzle-orm/mssql-core/alias';import {MsSqlColumnBuilder}from'drizzle-orm/mssql-core/columns/common';/******************************************************************************
+import*as native from'drizzle-orm';import {sql,is,SQL,avg as avg$1,avgDistinct as avgDistinct$1,max as max$1,min as min$1,sum as sum$1,sumDistinct as sumDistinct$1,Subquery,isTable,getTableColumns,asc as asc$1,desc as desc$1,count,eq,and,or,defineRelations}from'drizzle-orm';export{asc,count,countDistinct,desc,exists,not,notExists}from'drizzle-orm';import {getMsSqlConnectionParams,drizzle}from'drizzle-orm/node-mssql';import mssql from'mssql';import {MsSqlTable,mssqlTable as mssqlTable$1,primaryKey as primaryKey$1,getTableConfig,MsSqlSelectBase,MsSqlColumn,alias as alias$1}from'drizzle-orm/mssql-core';export{bigint,binary,bit,char,check,customType,date,datetime,datetime2,datetimeoffset,decimal,float,foreignKey,index,int,mssqlSchema,mssqlTableCreator,mssqlView,nchar,ntext,numeric,nvarchar,real,smallint,text,time,tinyint,unique,uniqueIndex,varbinary,varchar}from'drizzle-orm/mssql-core';import {AsyncLocalStorage}from'node:async_hooks';import {alias}from'drizzle-orm/mssql-core/alias';import {MsSqlColumnBuilder}from'drizzle-orm/mssql-core/columns/common';/******************************************************************************
 Copyright (c) Microsoft Corporation.
 
 Permission to use, copy, modify, and/or distribute this software for any
@@ -523,6 +523,12 @@ class MsSqlQuery {
     select(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, false);
     }
+    /********************************************************************************************************************
+     * selectCount
+     * ******************************************************************************************************************/
+    selectCount() {
+        return this.select(() => ({ cnt: count() }));
+    }
     selectDistinct(fieldsOrAlias, fields) {
         return this.buildSelectQuery(fieldsOrAlias, fields, true);
     }
@@ -843,7 +849,7 @@ class MsSqlQuery {
         if (condition !== undefined && !is(condition, SQL)) {
             throw new Error('count: the where callback must return SQL or undefined.');
         }
-        const [row] = await this.select({ cnt: count() }).where(condition);
+        const [row] = await this.selectCount().where(condition);
         return (_a = row === null || row === void 0 ? void 0 : row.cnt) !== null && _a !== void 0 ? _a : 0;
     }
     /********************************************************************************************************************
@@ -1340,10 +1346,14 @@ function createConnection(options) {
 }
 function drizzleMsSql(options) {
     const connection = createConnection(options);
-    function selectSource(tableOrName, fields, distinct) {
+    function resolveSelectSource(tableOrName, operation) {
         const table = typeof tableOrName === 'string' ? options.schema[tableOrName] : tableOrName;
         if (!table)
-            throw new Error(`${distinct ? 'selectDistinct' : 'select'}: unknown table "${tableOrName}".`);
+            throw new Error(`${operation}: unknown table "${tableOrName}".`);
+        return table;
+    }
+    function selectSource(tableOrName, fields, distinct) {
+        const table = resolveSelectSource(tableOrName, distinct ? 'selectDistinct' : 'select');
         const query = new MsSqlQuery(table, connection.current);
         if (is(table, native.Subquery)) {
             return distinct ? query.selectDistinct(table, fields) : query.select(table, fields);
@@ -1352,7 +1362,11 @@ function drizzleMsSql(options) {
     }
     function select(table, fields) { return selectSource(table, fields, false); }
     function selectDistinct(table, fields) { return selectSource(table, fields, true); }
-    return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, asc,
+    function selectCount(tableOrName) {
+        const table = resolveSelectSource(tableOrName, 'selectCount');
+        return new MsSqlQuery(table, connection.current).selectCount();
+    }
+    return Object.assign(Object.assign(Object.assign(Object.assign({ select: select, selectDistinct: selectDistinct, selectCount: selectCount, asc,
         desc, count: native.count, countDistinct: native.countDistinct, avg,
         avgDistinct,
         sum,

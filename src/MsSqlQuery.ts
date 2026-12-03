@@ -474,6 +474,13 @@ export class MsSqlQuery<
   }
 
   /********************************************************************************************************************
+   * selectCount
+   * ******************************************************************************************************************/
+  selectCount(): SelectFrom<TTable, { cnt: SQL<number> }> {
+    return this.select(() => ({ cnt: count() }));
+  }
+
+  /********************************************************************************************************************
    * selectDistinct
    * ******************************************************************************************************************/
 
@@ -1009,7 +1016,7 @@ export class MsSqlQuery<
       throw new Error('count: the where callback must return SQL or undefined.');
     }
 
-    const [row] = await this.select({ cnt: count() }).where(condition);
+    const [row] = await this.selectCount().where(condition);
 
     return row?.cnt ?? 0;
   }

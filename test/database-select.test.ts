@@ -4,6 +4,37 @@ const users = mssqlTable('users', { id: int().notNull(), name: nvarchar({ length
 const db = drizzleMsSql({ url: '', schema: { users }, getTimestamp: () => new Date() });
 const u = db.a.users('u');
 
+test('selectCount는 테이블과 별칭에서 조건을 적용한 행 개수 쿼리를 만든다', () => {
+  const query = db.query(users);
+  const byTable = query.selectCount().where((q) => q.gt({ id: 1 }));
+  const byAlias = db.selectCount(u).where((q) => {
+    const table: typeof u = q.t;
+    expect(table).toBe(u);
+    return q.gt({ id: 1 });
+  });
+  expect(query.selectCount().toSQL()).toEqual({ sql: 'select count(*) as [cnt] from [users]', params: [] });
+  expect(byTable.toSQL()).toEqual({
+    sql: 'select count(*) as [cnt] from [users] where [users].[id] > @par0',
+    params: [1],
+  });
+  expect(byAlias.toSQL()).toEqual({
+    sql: 'select count(*) as [cnt] from [users] [u] where [u].[id] > @par0',
+    params: [1],
+  });
+  expect(db.selectCount('users').where((q) => q.gt({ id: 1 })).toSQL()).toEqual(byTable.toSQL());
+  if (false) {
+    const row: { cnt: number } = {} as Awaited<typeof byAlias>[number];
+    // @ts-expect-error 집계 컬럼의 결과는 숫자다
+    const invalid: Awaited<typeof byTable>[number] = { cnt: '1' };
+    // @ts-expect-error 등록되지 않은 테이블 이름은 허용하지 않는다
+    db.selectCount('missing');
+    // @ts-expect-error 별칭 테이블에 없는 컬럼은 허용하지 않는다
+    db.selectCount(u).where((q) => q.gt({ missing: 1 }));
+    void [row, invalid];
+  }
+  expect(() => db.selectCount('missing' as 'users')).toThrow('selectCount: unknown table "missing".');
+});
+
 test('서브쿼리 표현식을 다른 결과 키로 선택하면 새 별칭과 디코더를 유지한다', () => {
   const source = db
     .select(u, { id: u.id, sales_amount: db.sqlNumber`sum(${u.id})` })

@@ -106,6 +106,12 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
     select<TAlias extends MsSqlAliasTable<TTable, string>, const TSelection extends FieldSet | readonly SelectFieldInput<TAlias>[]>(alias: TAlias, fields: (query: FieldsQuery<TAlias>) => TSelection): SelectFrom<TAlias, ResolveSelectInput<TAlias, () => TSelection>>;
     select<TSource extends Subquery, const TArgs extends readonly [fields?: SubquerySelectInput<TSource>]>(source: TSource, ...args: TArgs): SelectFrom<TSource, ResolveSubquerySelectInput<TSource, TArgs[0]>>;
     /********************************************************************************************************************
+     * selectCount
+     * ******************************************************************************************************************/
+    selectCount(): SelectFrom<TTable, {
+        cnt: SQL<number>;
+    }>;
+    /********************************************************************************************************************
      * selectDistinct
      * ******************************************************************************************************************/
     selectDistinct<const TArgs extends SelectArgs<TTable>>(...args: TArgs): TArgs extends readonly [infer TAlias extends MsSqlTable, ...infer TRest] ? SelectFrom<TAlias, ResolveSelectInput<TAlias, TRest[0]>> : SelectFrom<TTable, ResolveSelectInput<TTable, TArgs[0]>>;

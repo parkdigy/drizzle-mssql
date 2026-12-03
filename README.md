@@ -150,6 +150,14 @@ const u = db.a.users('u');
 const aliasedRows = await db.select(u, (q) => q.columns('id', 'name as displayName'));
 ```
 
+`selectCount()`는 `count(*) as [cnt]`를 선택하는 쿼리 빌더를 반환합니다. 테이블별 쿼리 객체나 연결 객체에서 호출한 뒤 `where()`로 집계 조건을 추가할 수 있습니다. 쿼리를 실행하면 `{ cnt: number }[]`를 반환합니다.
+
+```ts
+const countRows = await user.selectCount().where(q => q.gt({ id: 1 }));
+const u = db.a.users('u');
+const aliasedCountQuery = db.selectCount(u).where(q => q.gt({ id: 1 }));
+```
+
 `select`의 첫 인자로 `.as()`가 반환한 서브쿼리도 전달할 수 있습니다. 서브쿼리에서 선택한 컬럼만 외부 조회에 사용할 수 있습니다.
 
 ```ts
