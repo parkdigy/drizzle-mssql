@@ -56,7 +56,7 @@ type SelectTable<TSchema, TSource> = TSource extends MsSqlTable
 interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> extends MsSqlNativeHelpers {
   s: TSchema;
   a: MsSqlAliases<TSchema>;
-  columns: typeof TableColumns;
+  col: typeof TableColumns;
   alias: typeof alias;
   coalesce: typeof coalesce;
   coalesceNumber: typeof coalesceNumber;
@@ -344,7 +344,7 @@ export function drizzleMsSql<TSchema extends Record<string, MsSqlTable>>(
     s: options.schema,
     a: createAlias(options.schema),
     ...createConditions(options.schema),
-    columns: TableColumns,
+    col: TableColumns,
     alias,
     sql,
     coalesce,

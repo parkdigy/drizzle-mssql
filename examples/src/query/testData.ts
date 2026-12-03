@@ -20,11 +20,11 @@ export class TestData extends MsSqlQuery<'testData'> {
 
     ll(await this.select({ min_id: this.min('id'), max_id: this.max('id') }));
 
-    ll(await this.select((q) => q.columns('id', 'name')));
+    ll(await this.select((q) => q.col('id', 'name')));
 
     ll(
       await this.select((q) => [
-        q.columns('id', 'name'),
+        q.col('id', 'name'),
         {
           email: q.t.email,
         },
@@ -146,7 +146,7 @@ export class TestData extends MsSqlQuery<'testData'> {
   async selectColumnsTest() {
     ll('::::: TestData::selectColumnsTest() :::::');
 
-    ll(await this.select([this.columns('id', 'name', 'email')]));
+    ll(await this.select([this.col('id', 'name', 'email')]));
 
     ll(await this.select({ min_id: this.min('id'), max_id: this.max('id') }));
   }
@@ -197,14 +197,14 @@ export class TestData extends MsSqlQuery<'testData'> {
       ll(await this.select().where(this.eq('id', builder)));
 
       const j = builder.as('j');
-      ll(await this.select([this.columns('name'), db.columns(j, 'id')]).innerJoin(j, db.eq(j.id, this.t.id)));
+      ll(await this.select([this.col('name'), db.col(j, 'id')]).innerJoin(j, db.eq(j.id, this.t.id)));
       ll(await this.select().innerJoin(j, (q) => q.eq({ id: q.t.id })));
 
       const td = db.a.testData('td');
       const td2 = db.a.testData('td2');
       ll(await this.select().where((q) => q.eq({ id: 1 })));
       ll(
-        await this.select([this.columns('id', 'name'), db.columns(td, 'id as td_id'), db.columns(td2, 'id as td2_id')])
+        await this.select([this.col('id', 'name'), db.col(td, 'id as td_id'), db.col(td2, 'id as td2_id')])
           .innerJoin(td, db.eq(td.id, this.t.id))
           .innerJoin(td2, db.eq(td2.id, this.t.id))
           .where((q) => q.eq({ id: 2 }))
@@ -216,7 +216,7 @@ export class TestData extends MsSqlQuery<'testData'> {
     {
       const builder = this.select(['id', 'name']).top(1).orderBy(this.desc('id'));
       const j = builder.as('j');
-      db.columns(j, 'id', 'name');
+      db.col(j, 'id', 'name');
     }
 
     {

@@ -345,12 +345,12 @@ export class MsSqlQuery<
   }
 
   /********************************************************************************************************************
-   * columns
+   * col
    * ******************************************************************************************************************/
-  columns(): MsSqlSelectedTableColumns<TTable>;
-  columns<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
+  col(): MsSqlSelectedTableColumns<TTable>;
+  col<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
 
-  columns(...names: string[]): unknown {
+  col(...names: string[]): unknown {
     const table: MsSqlTable = this.t;
     return TableColumns(table, ...(names as MsSqlColumnSelectionName<MsSqlTable>[]));
   }
@@ -439,7 +439,7 @@ export class MsSqlQuery<
     if (typeof fields !== 'function') return normalizeFields(fields, table);
     const query = {
       t: table,
-      columns: (...names: string[]) => sourceColumns(table, names),
+      col: (...names: string[]) => sourceColumns(table, names),
       min: (columnOrName: string | MsSqlColumn) => drizzleMin(this.resolveAggregateColumn(columnOrName, table)),
       max: (columnOrName: string | MsSqlColumn) => drizzleMax(this.resolveAggregateColumn(columnOrName, table)),
     };
@@ -1871,8 +1871,8 @@ type StringColumnSelectionFields<TTable extends MsSqlTable, TSelection extends S
 type FieldInput = FieldSet | false | undefined;
 type FieldsQuery<TTable extends MsSqlTable> = {
   readonly t: TTable;
-  columns(): MsSqlSelectedTableColumns<TTable>;
-  columns<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
+  col(): MsSqlSelectedTableColumns<TTable>;
+  col<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
   min: MsSqlQuery<TTable>['min'];
   max: MsSqlQuery<TTable>['max'];
 };
@@ -2053,8 +2053,8 @@ type SourceColumnName<T extends MsSqlTable | Subquery> = T extends MsSqlTable
   : keyof SourceSelection<T> & string;
 type SubqueryFieldsQuery<T extends Subquery> = {
   readonly t: T;
-  columns(): T['_']['selectedFields'];
-  columns<N extends keyof T['_']['selectedFields'] & string>(...names: N[]): Pick<T['_']['selectedFields'], N>;
+  col(): T['_']['selectedFields'];
+  col<N extends keyof T['_']['selectedFields'] & string>(...names: N[]): Pick<T['_']['selectedFields'], N>;
   min<N extends keyof T['_']['selectedFields'] & string>(
     name: N
   ): SQL<SubqueryFieldData<T['_']['selectedFields'][N]> | null>;

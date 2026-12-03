@@ -64,7 +64,7 @@ const db = drizzleMsSql({
 
 ```ts
 const u = db.a.users('u');
-const fields = db.columns(u, 'id', 'name as displayName');
+const fields = db.col(u, 'id', 'name as displayName');
 const query = db.query(u);
 ```
 
@@ -148,7 +148,7 @@ await user.select().orderBy(q => [
 const rows = await db.select('users', ['id', 'name']).where((q) => q.gt({ id: 0 }));
 const distinctNames = await db.selectDistinct('users', ['name']);
 const u = db.a.users('u');
-const aliasedRows = await db.select(u, (q) => q.columns('id', 'name as displayName'));
+const aliasedRows = await db.select(u, (q) => q.col('id', 'name as displayName'));
 ```
 
 `selectCount()`는 `count(*) as [cnt]`를 선택하는 쿼리 빌더를 반환합니다. 이름을 지정하면 SQL 별칭과 결과 키에 그 이름을 사용합니다. 테이블별 쿼리 객체나 연결 객체에서 호출한 뒤 `where()`로 집계 조건을 추가할 수 있습니다.
@@ -164,7 +164,7 @@ const aliasedCountQuery = db.selectCount(u, 'count_val').where(q => q.gt({ id: 1
 
 ```ts
 const aa = db.select('users', ['id', 'name']).where(q => q.eq({ id: 1 })).as('aa');
-const rows = await db.select(aa, q => q.columns('id', 'name'));
+const rows = await db.select(aa, q => q.col('id', 'name'));
 ```
 
 그룹 튜플 `[서브쿼리, 컬럼명, …]`에서도 서브쿼리가 노출한 컬럼을 선택할 수 있습니다.
@@ -173,7 +173,7 @@ const rows = await db.select(aa, q => q.columns('id', 'name'));
 const first = db.select('users', ['id', 'name']).where(q => q.lt({ id: 5 }));
 const second = db.select('users', ['id', 'name']).where(q => q.gt({ id: 10 }));
 const b = first.union(second).as('b');
-const rows = await db.select(b, db.columns([b, 'id']));
+const rows = await db.select(b, db.col([b, 'id']));
 ```
 
 선택 배열에는 서브쿼리의 컬럼과 스칼라 서브쿼리를 함께 넣을 수 있습니다. 스칼라 서브쿼리는 컬럼 하나를 선택해야 하며, 조회한 행이 없으면 해당 결과는 `null`입니다.
@@ -181,7 +181,7 @@ const rows = await db.select(b, db.columns([b, 'id']));
 ```ts
 const b = db.select('users', ['id', 'name']).as('b');
 const rows = await db.select(b, [
-  db.columns(b, 'id'),
+  db.col(b, 'id'),
   { aa: db.select('users', ['id']).top(1) },
 ]);
 ```
@@ -199,14 +199,14 @@ const found = await user.find({ min_id: user.min('id') }, user.eq({ id }));
 const rows = await user.select({ id_2: 'id', name_2: 'name' });
 ```
 
-컬럼 선택에는 컬럼명 배열, Drizzle 선택 객체, 또는 `columns()`를 사용하는 콜백을 사용할 수 있습니다. `columns()`는 전체 컬럼 또는 지정한 컬럼만 가져오며, `as`로 결과 키를 지정할 수 있습니다.
+컬럼 선택에는 컬럼명 배열, Drizzle 선택 객체, 또는 `col()`를 사용하는 콜백을 사용할 수 있습니다. `col()`는 전체 컬럼 또는 지정한 컬럼만 가져오며, `as`로 결과 키를 지정할 수 있습니다.
 
 ```ts
-const allColumns = user.columns();
-const selectedColumns = user.columns('id', 'name as displayName');
+const allColumns = user.col();
+const selectedColumns = user.col('id', 'name as displayName');
 
 const projected = await user.find(
-  (query) => [query.columns('id', 'name as displayName')],
+  (query) => [query.col('id', 'name as displayName')],
   user.eq({ id })
 );
 ```

@@ -133,6 +133,6 @@ test('입력 정책과 시각 자동 입력을 등록과 수정에 적용한다'
 
 test.each(['as', 'AS', 'As', 'aS'] as const)('별칭 %s를 타입과 런타임에서 처리한다', (keyword) => {
   const query = new MsSqlQuery(table, () => raw);
-  const fields = query.columns(`name ${keyword} DisplayName`);
+  const fields = query.col(`name ${keyword} DisplayName`);
   expect(fields.DisplayName.fieldAlias).toBe('DisplayName');
 });

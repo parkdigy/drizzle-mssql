@@ -39,7 +39,7 @@ type SelectTable<TSchema, TSource> = TSource extends MsSqlTable ? TSource : TSou
 interface MsSqlDatabaseHelpers<TSchema extends Record<string, MsSqlTable>> extends MsSqlNativeHelpers {
     s: TSchema;
     a: MsSqlAliases<TSchema>;
-    columns: typeof TableColumns;
+    col: typeof TableColumns;
     alias: typeof alias;
     coalesce: typeof coalesce;
     coalesceNumber: typeof coalesceNumber;

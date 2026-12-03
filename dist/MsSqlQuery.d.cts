@@ -72,10 +72,10 @@ export declare class MsSqlQuery<TTable extends MsSqlTable, AD extends MsSqlAddDa
      * ******************************************************************************************************************/
     protected getTx(): NodeMsSqlDatabase;
     /********************************************************************************************************************
-     * columns
+     * col
      * ******************************************************************************************************************/
-    columns(): MsSqlSelectedTableColumns<TTable>;
-    columns<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
+    col(): MsSqlSelectedTableColumns<TTable>;
+    col<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
     /********************************************************************************************************************
      * min / max
      * ******************************************************************************************************************/
@@ -504,8 +504,8 @@ type StringColumnSelectionFields<TTable extends MsSqlTable, TSelection extends S
 type FieldInput = FieldSet | false | undefined;
 type FieldsQuery<TTable extends MsSqlTable> = {
     readonly t: TTable;
-    columns(): MsSqlSelectedTableColumns<TTable>;
-    columns<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
+    col(): MsSqlSelectedTableColumns<TTable>;
+    col<N extends MsSqlColumnSelectionName<TTable>>(...names: N[]): MsSqlSelectedNamedColumnUnion<TTable, N>;
     min: MsSqlQuery<TTable>['min'];
     max: MsSqlQuery<TTable>['max'];
 };
@@ -554,8 +554,8 @@ type SourceSelection<T extends MsSqlTable | Subquery> = T extends MsSqlTable ? M
 type SourceColumnName<T extends MsSqlTable | Subquery> = T extends MsSqlTable ? MsSqlColumnName<T> : keyof SourceSelection<T> & string;
 type SubqueryFieldsQuery<T extends Subquery> = {
     readonly t: T;
-    columns(): T['_']['selectedFields'];
-    columns<N extends keyof T['_']['selectedFields'] & string>(...names: N[]): Pick<T['_']['selectedFields'], N>;
+    col(): T['_']['selectedFields'];
+    col<N extends keyof T['_']['selectedFields'] & string>(...names: N[]): Pick<T['_']['selectedFields'], N>;
     min<N extends keyof T['_']['selectedFields'] & string>(name: N): SQL<SubqueryFieldData<T['_']['selectedFields'][N]> | null>;
     min<TResult>(name: keyof T['_']['selectedFields'] & string): SQL<TResult>;
     max<N extends keyof T['_']['selectedFields'] & string>(name: N): SQL<SubqueryFieldData<T['_']['selectedFields'][N]> | null>;
