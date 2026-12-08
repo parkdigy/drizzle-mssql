@@ -288,6 +288,7 @@ function max(expression) {
     return conditions;
 }const hintedTables = new WeakMap();
 const configuredBuilders = new WeakSet();
+const noLockHint = native.sql ` with (nolock)`;
 function noLock(table, enabled = true) {
     var _a;
     if (!native.is(table, mssqlCore.MsSqlTable))
@@ -338,10 +339,74 @@ function configureSelectNoLock(query, from) {
 function isChunkText(chunk, text) {
     return native.is(chunk, native.StringChunk) && chunk.value === text;
 }
+function subqueryNoLock(source) {
+    const metadata = source._;
+    if (metadata.isWith)
+        return source;
+    const hinted = addSubqueryFromHint(metadata.sql);
+    if (hinted === metadata.sql)
+        return source;
+    return new Proxy(source, {
+        get: (target, key, receiver) => key === '_' ? Object.assign(Object.assign({}, metadata), { sql: hinted }) : Reflect.get(target, key, receiver),
+    });
+}
+function addSubqueryFromHint(statement) {
+    const chunks = [...statement.queryChunks];
+    const from = findFromChunk(chunks);
+    if (from >= 0) {
+        const source = chunks[from + 1];
+        if (native.is(source, native.Subquery)) {
+            const hinted = subqueryNoLock(source);
+            if (hinted === source)
+                return statement;
+            chunks[from + 1] = hinted;
+        }
+        else {
+            if (!native.is(source, mssqlCore.MsSqlTable) && !isRenderedTableAlias(source))
+                return statement;
+            const hint = chunks[from + 2];
+            if (native.is(hint, native.SQL) && isChunkText(hint.queryChunks[0], ' with (nolock)'))
+                return statement;
+            chunks.splice(from + 2, 0, noLockHint);
+        }
+    }
+    else {
+        // .as()는 집합 연산을 (왼쪽 SELECT) 연산자 (오른쪽 SELECT) 형태로 저장한다.
+        const [left, operator, right] = chunks;
+        if (!native.is(left, native.SQL) || !native.is(right, native.SQL) ||
+            !native.is(operator, native.StringChunk) || !/^(union|intersect|except) (all )?$/.test(operator.value))
+            return statement;
+        const leftOperand = hintSetOperand(left);
+        const rightOperand = hintSetOperand(right);
+        if (leftOperand === left && rightOperand === right)
+            return statement;
+        chunks[0] = leftOperand;
+        chunks[2] = rightOperand;
+    }
+    return Object.assign(new native.SQL(chunks), statement, { queryChunks: chunks });
+}
+function hintSetOperand(operand) {
+    const [open, statement, close] = operand.queryChunks;
+    if (!isChunkText(open, '(') || !native.is(statement, native.SQL))
+        return operand;
+    const hinted = addSubqueryFromHint(statement);
+    return hinted === statement ? operand : native.sql `${open}${hinted}${close}`;
+}
+function isRenderedTableAlias(source) {
+    if (!native.is(source, native.SQL))
+        return false;
+    const [name, separator, target] = source.queryChunks;
+    if (source.queryChunks.length !== 3 || !native.is(name, native.Name))
+        return false;
+    return isChunkText(separator, ' ') ? native.is(target, native.Name) : isChunkText(separator, '.') && isRenderedTableAlias(target);
+}
+function findFromChunk(chunks) {
+    return chunks.findIndex((chunk) => isChunkText(chunk, ' from '));
+}
 function addHints(statement, from, joins = []) {
     // Drizzle MSSQL rc.5는 FROM 키워드, 테이블, JOIN 묶음을 개별 SQL chunk로 렌더링한다.
     const chunks = statement.queryChunks;
-    const fromIndex = chunks.findIndex((chunk) => isChunkText(chunk, ' from '));
+    const fromIndex = findFromChunk(chunks);
     const joinBlock = chunks[fromIndex + 2];
     if (fromIndex < 0 || !native.is(joinBlock, native.SQL))
         throw new Error('NoLock: unsupported SELECT layout.');
@@ -352,10 +417,10 @@ function addHints(statement, from, joins = []) {
         if (!joins[index])
             continue;
         const on = join.queryChunks.findIndex((chunk) => native.is(chunk, native.SQL) && isChunkText(chunk.queryChunks[0], ' on '));
-        join.queryChunks.splice(on < 0 ? join.queryChunks.length : on, 0, native.sql ` with (nolock)`);
+        join.queryChunks.splice(on < 0 ? join.queryChunks.length : on, 0, noLockHint);
     }
     if (from)
-        chunks.splice(fromIndex + 2, 0, native.sql ` with (nolock)`);
+        chunks.splice(fromIndex + 2, 0, noLockHint);
     return statement;
 }function TableColumns(first, ...rest) {
     if (isColumnGroup(first)) {
@@ -1523,6 +1588,9 @@ function drizzleMsSql(options) {
     }
     function selectCount(tableOrName, name, hinted = false) {
         const table = resolveSelectSource(tableOrName, hinted ? 'selectCountNoLock' : 'selectCount');
+        if (native.is(table, native__namespace.Subquery)) {
+            return select(hinted ? subqueryNoLock(table) : table, { [name !== null && name !== void 0 ? name : 'cnt']: native.count() });
+        }
         const query = new MsSqlQuery(table, connection.current);
         return hinted ? query.selectCountNoLock(name) : query.selectCount(name);
     }

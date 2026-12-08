@@ -7,6 +7,40 @@ const query = db.query(users);
 const user = db.a.users('u');
 const log = db.a.logs('l');
 
+test('COUNT는 서브쿼리를 집계하고 NoLock은 내부 FROM에만 적용한다', () => {
+  const b = query.select(['id']).where((q) => q.gt({ id: 2 })).as('b');
+  const hinted = db.selectCountNoLock(b, 'total').where((q) => q.lt({ id: 7 }));
+  expect(hinted.toSQL()).toEqual({
+    sql: 'select count(*) as [total] from (select [id] from [users] with (nolock) where [users].[id] > @par0) [b] where [b].[id] < @par1',
+    params: [2, 7],
+  });
+  expect(db.selectCount(b).toSQL()).toEqual({
+    sql: 'select count(*) as [cnt] from (select [id] from [users] where [users].[id] > @par0) [b]',
+    params: [2],
+  });
+  expect(db.selectCountNoLock(b).toSQL().sql).toContain('count(*) as [cnt]');
+  if (false) {
+    const row: { total: number } = {} as Awaited<typeof hinted>[number];
+    // @ts-expect-error 결과 키에는 지정한 이름만 사용한다
+    ({} as Awaited<typeof hinted>[number]).cnt;
+    // @ts-expect-error 조건에서 서브쿼리가 선택하지 않은 컬럼은 참조할 수 없다
+    db.selectCount(b).where((q) => q.eq({ missing: 1 }));
+    void row;
+  }
+});
+
+test('서브쿼리의 중첩 FROM과 UNION을 처리하고 기존 힌트는 한 번만 생성한다', () => {
+  const combined = db.select(log, { id: log.userId }).where((q) => q.lt({ userId: 4 }))
+    .union(query.selectNoLock(['id']).where((q) => q.gt({ id: 8 })))
+    .as('combined');
+  const nested = db.select(combined, ['id']).as('nested');
+  const result = db.selectCountNoLock(nested).toSQL();
+  expect(result.sql).toContain('from [audit].[logs] [l] with (nolock) where [l].[userId] < @par0');
+  expect(result.sql).toContain('from [users] with (nolock) where [users].[id] > @par1');
+  expect(result.sql.match(/with \(nolock\)/g)).toHaveLength(2);
+  expect(result.params).toEqual([4, 8]);
+});
+
 test('SELECT 변형은 지정한 FROM에만 힌트를 적용한다', () => {
   expect(query.selectNoLock(['id']).toSQL()).toEqual({
     sql: 'select [id] from [users] with (nolock)',
@@ -108,6 +142,13 @@ test('find와 기본 키 조회가 드라이버에 준비시키는 SQL에 힌트
     for (const [statement] of prepare.mock.calls) {
       expect(statement.sql).toContain('from [users] with (nolock)');
     }
+    prepare.mockClear();
+    const b = query.select(['id']).where((q) => q.eq({ id: 7 })).as('b');
+    await db.selectCountNoLock(b);
+    expect(prepare.mock.calls[0]?.[0]).toEqual({
+      sql: 'select count(*) as [cnt] from (select [id] from [users] with (nolock) where [users].[id] = @par0) [b]',
+      params: [7],
+    });
   } finally {
     prepare.mockRestore();
   }

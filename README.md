@@ -158,7 +158,12 @@ const countRows = await user.selectCount().where(q => q.gt({ id: 1 }));
 const namedCountRows = await user.selectCount('count_val').where(q => q.gt({ id: 1 }));
 const u = db.a.users('u');
 const aliasedCountQuery = db.selectCount(u, 'count_val').where(q => q.gt({ id: 1 }));
+const source = db.select(u, ['id']).where(q => q.gt({ id: 1 })).as('source');
+const subqueryCount = db.selectCount(source);
+const subqueryCountNoLock = db.selectCountNoLock(source);
 ```
+
+`db.selectCountNoLock(source)`에 서브쿼리를 전달하면 내부 SELECT의 `FROM`에 지정한 Drizzle 테이블에 힌트를 적용합니다. 집합 연산은 각 SELECT의 `FROM`을 처리하며, 원본 서브쿼리와 JOIN 설정은 그대로 사용할 수 있습니다.
 
 #### 테이블별 `WITH (NOLOCK)`
 

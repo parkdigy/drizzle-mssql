@@ -445,7 +445,7 @@ type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends Fiel
     offset(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'offset'>;
     fetch(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'fetch'>;
 };
-export type SelectCountFrom<TTable extends MsSqlTable, TName extends string | undefined> = SelectFrom<TTable, TName extends string ? Record<TName, CountSelection> : {
+export type SelectCountFrom<TTable extends MsSqlTable | Subquery, TName extends string | undefined> = SelectFrom<TTable, TName extends string ? Record<TName, CountSelection> : {
     cnt: CountSelection;
 }>;
 export type SelectFrom<TTable extends MsSqlTable | Subquery, TSelection extends FieldSet | undefined> = Omit<SelectQueryBase<TTable, TSelection, 'from'>, 'where' | 'having' | 'groupBy' | 'orderBy' | 'offset' | 'fetch' | '$dynamic' | 'union' | 'unionAll' | 'intersect' | 'except' | keyof SelectJoinMethods<TTable, TSelection, 'from'>> & SelectJoinMethods<TTable, TSelection, 'from'> & SelectClauseMethods<TTable, TSelection, 'from'> & {

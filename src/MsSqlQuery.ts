@@ -1842,7 +1842,7 @@ type SelectTopFrom<TTable extends MsSqlTable | Subquery, TSelection extends Fiel
     fetch(value: number | Placeholder): Omit<SelectTopFrom<TTable, TSelection>, 'fetch'>;
   };
 
-export type SelectCountFrom<TTable extends MsSqlTable, TName extends string | undefined> = SelectFrom<
+export type SelectCountFrom<TTable extends MsSqlTable | Subquery, TName extends string | undefined> = SelectFrom<
   TTable,
   TName extends string ? Record<TName, CountSelection> : { cnt: CountSelection }
 >;
