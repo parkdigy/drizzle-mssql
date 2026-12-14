@@ -4,6 +4,42 @@ const users = mssqlTable('users', { id: int().notNull(), name: nvarchar({ length
 const db = drizzleMsSql({ url: '', schema: { users }, getTimestamp: () => new Date() });
 const u = db.a.users('u');
 
+test('연결 조건 함수는 SQL 표현식과 범위 튜플을 직접 사용한다', () => {
+  const left = db.sql`${1}`;
+  const right = db.sql`${2}`;
+  const bounds = [right, db.sql`${3}`] as const;
+  const cases = [
+    [db.orEq(left, right), '@par0 = @par1', [1, 2]],
+    [db.orNe(left, right), '@par0 <> @par1', [1, 2]],
+    [db.orGt(left, right), '@par0 > @par1', [1, 2]],
+    [db.orGte(left, right), '@par0 >= @par1', [1, 2]],
+    [db.orLt(left, right), '@par0 < @par1', [1, 2]],
+    [db.orLte(left, right), '@par0 <= @par1', [1, 2]],
+    [db.orIsNull(left, right), '(((@par0 is null)) or ((@par1 is null)))', [1, 2]],
+    [db.orIsNotNull(left, right), '(((@par0 is not null)) or ((@par1 is not null)))', [1, 2]],
+    [db.orLike(left, right), '@par0 like @par1', [1, 2]],
+    [db.orNotLike(left, right), '@par0 not like @par1', [1, 2]],
+    [db.orIlike(left, right), '@par0 collate Latin1_General_CI_AS like @par1', [1, 2]],
+    [db.orNotIlike(left, right), '@par0 collate Latin1_General_CI_AS not like @par1', [1, 2]],
+    [db.orInArray(left, [right]), '@par0 in (@par1)', [1, 2]],
+    [db.orNotInArray(left, [right]), '@par0 not in (@par1)', [1, 2]],
+    [db.between(left, bounds), '@par0 between @par1 and @par2', [1, 2, 3]],
+    [db.notBetween(left, bounds), '@par0 not between @par1 and @par2', [1, 2, 3]],
+    [db.orBetween(left, bounds), '@par0 between @par1 and @par2', [1, 2, 3]],
+    [db.orNotBetween(left, bounds), '@par0 not between @par1 and @par2', [1, 2, 3]],
+  ] as const;
+
+  for (const [condition, where, params] of cases) {
+    expect(db.select(users, ['id']).where(condition).toSQL()).toEqual({
+      sql: `select [id] from [users] where ${where}`,
+      params,
+    });
+  }
+  expect(db.orEq(left, undefined)).toBeUndefined();
+  expect(db.between(left, [undefined, right])).toBeUndefined();
+  expect(db.orNotBetween(left, [right, undefined])).toBeUndefined();
+});
+
 test('상관 서브쿼리에서 바깥 SELECT의 테이블 별칭을 유지한다', () => {
   const expression = db.sqlString`select top 1 name from users where id = ${u.id} and name = ${'Ada'}`;
   const result = db.select(u, [db.col(u, 'id', 'name'), { val: expression }]);

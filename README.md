@@ -286,6 +286,15 @@ const changedIds = await user
 
 `orEq`와 `orNe`는 객체 안의 컬럼 비교를 `OR`로 결합합니다. `eq`·`ne`와 동일하게 `undefined`는 생략하고, 빈 객체는 `undefined`를 반환합니다. `null`은 각각 `IS NULL`·`IS NOT NULL`로 변환합니다.
 
+연결 객체의 비교, 패턴, 배열 조건에는 `db.sql` 표현식을 직접 전달할 수 있습니다. `orIsNull`과 `orIsNotNull`은 여러 표현식의 검사 결과를 `OR`로 결합합니다. 범위 조건은 두 경계를 튜플로 전달할 수 있습니다.
+
+```ts
+const score = db.sql`coalesce(${u.id}, ${0})`;
+const threshold = db.orGt(score, db.sql`${10}`);
+const missing = db.orIsNull(db.sql`${u.id}`, db.sql`${u.name}`);
+const range = db.orBetween(score, [db.sql`${10}`, db.sql`${20}`]);
+```
+
 ```ts
 user.orEq({ id: 1, name: '홍길동' }); // id = 1 OR name = '홍길동'
 user.orNe({ id: 1, name: '홍길동' }); // id <> 1 OR name <> '홍길동'

@@ -214,10 +214,29 @@ function max(expression) {
         };
     }
     const objectOperator = (operator, join = 'and') => (table, values) => native[join](...valueConditions(resolveTable(table), values, operator));
-    const binaryOperator = (operator) => extendOperator(((left, right) => right === undefined ? undefined : native[operator](left, right)), objectOperator(operator));
+    const binaryOperator = (operator, join = 'and') => extendOperator(((left, right) => right === undefined ? undefined : native[operator](left, right)), objectOperator(operator, join));
     const optionalOperator = (original) => ((...args) => args.slice(1).some((value) => value === undefined)
         ? undefined
         : Reflect.apply(original, undefined, args));
+    const arrayOperator = (operator, join = 'and') => extendOperator(optionalOperator(native[operator]), objectOperator(operator, join));
+    const patternOperator = (operator, join = 'and') => {
+        const direct = operator === 'ilike' || operator === 'notIlike'
+            ? (column, value) => insensitivePattern(column, value, operator === 'notIlike')
+            : native[operator];
+        return extendOperator(optionalOperator(direct), objectOperator(operator, join));
+    };
+    const rangeOperator = (operator, join = 'and') => {
+        const direct = optionalOperator(native[operator]);
+        const withTuple = ((left, lower, ...upper) => {
+            if (upper.length === 0 && Array.isArray(lower)) {
+                if (lower.length !== 2)
+                    throw new Error(`${operator}: expected two bounds.`);
+                return direct(left, lower[0], lower[1]);
+            }
+            return direct(left, lower, upper[0]);
+        });
+        return extendOperator(withTuple, objectOperator(operator, join));
+    };
     const nullOperator = (operator, join = 'and') => ((table, input) => {
         const names = typeof input === 'string' ? [input] : input === undefined ? [] : input;
         if (!Array.isArray(names))
@@ -232,6 +251,7 @@ function max(expression) {
         }
         return native[join](...conditions);
     });
+    const orNullOperator = (operator) => extendOperator((first, ...rest) => native.or(native[operator](first), ...rest.map(native[operator])), nullOperator(operator, 'or'));
     const groupOperator = (operator) => (input, options) => {
         const table = resolveTable(input);
         const sqlConditions = [];
@@ -254,36 +274,36 @@ function max(expression) {
     const conditions = {
         eq: binaryOperator('eq'),
         ne: binaryOperator('ne'),
-        orEq: objectOperator('eq', 'or'),
-        orNe: objectOperator('ne', 'or'),
+        orEq: binaryOperator('eq', 'or'),
+        orNe: binaryOperator('ne', 'or'),
         gt: binaryOperator('gt'),
         gte: binaryOperator('gte'),
         lt: binaryOperator('lt'),
         lte: binaryOperator('lte'),
-        inArray: extendOperator(optionalOperator(native.inArray), objectOperator('inArray')),
-        notInArray: extendOperator(optionalOperator(native.notInArray), objectOperator('notInArray')),
-        between: extendOperator(optionalOperator(native.between), objectOperator('between')),
-        notBetween: extendOperator(optionalOperator(native.notBetween), objectOperator('notBetween')),
-        like: extendOperator(optionalOperator(native.like), objectOperator('like')),
-        notLike: extendOperator(optionalOperator(native.notLike), objectOperator('notLike')),
-        ilike: extendOperator(optionalOperator((column, pattern) => insensitivePattern(column, pattern)), objectOperator('ilike')),
-        notIlike: extendOperator(optionalOperator((column, pattern) => insensitivePattern(column, pattern, true)), objectOperator('notIlike')),
+        inArray: arrayOperator('inArray'),
+        notInArray: arrayOperator('notInArray'),
+        between: rangeOperator('between'),
+        notBetween: rangeOperator('notBetween'),
+        like: patternOperator('like'),
+        notLike: patternOperator('notLike'),
+        ilike: patternOperator('ilike'),
+        notIlike: patternOperator('notIlike'),
         isNull: extendOperator(native.isNull, nullOperator('isNull')),
         isNotNull: extendOperator(native.isNotNull, nullOperator('isNotNull')),
-        orGt: objectOperator('gt', 'or'),
-        orGte: objectOperator('gte', 'or'),
-        orLt: objectOperator('lt', 'or'),
-        orLte: objectOperator('lte', 'or'),
-        orInArray: objectOperator('inArray', 'or'),
-        orNotInArray: objectOperator('notInArray', 'or'),
-        orBetween: objectOperator('between', 'or'),
-        orNotBetween: objectOperator('notBetween', 'or'),
-        orLike: objectOperator('like', 'or'),
-        orNotLike: objectOperator('notLike', 'or'),
-        orIlike: objectOperator('ilike', 'or'),
-        orNotIlike: objectOperator('notIlike', 'or'),
-        orIsNull: nullOperator('isNull', 'or'),
-        orIsNotNull: nullOperator('isNotNull', 'or'),
+        orGt: binaryOperator('gt', 'or'),
+        orGte: binaryOperator('gte', 'or'),
+        orLt: binaryOperator('lt', 'or'),
+        orLte: binaryOperator('lte', 'or'),
+        orInArray: arrayOperator('inArray', 'or'),
+        orNotInArray: arrayOperator('notInArray', 'or'),
+        orBetween: rangeOperator('between', 'or'),
+        orNotBetween: rangeOperator('notBetween', 'or'),
+        orLike: patternOperator('like', 'or'),
+        orNotLike: patternOperator('notLike', 'or'),
+        orIlike: patternOperator('ilike', 'or'),
+        orNotIlike: patternOperator('notIlike', 'or'),
+        orIsNull: orNullOperator('isNull'),
+        orIsNotNull: orNullOperator('isNotNull'),
         and: logicalOperator('and'),
         or: logicalOperator('or'),
     };

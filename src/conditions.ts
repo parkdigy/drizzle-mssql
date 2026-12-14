@@ -146,11 +146,14 @@ export function createConditions<TSchema extends Record<string, MsSqlTable>>(sch
     ): undefined extends TValue ? SQL | undefined : SQL;
   };
 
-  const binaryOperator = <TOperator extends 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte'>(operator: TOperator) =>
+  const binaryOperator = <TOperator extends 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte'>(
+    operator: TOperator,
+    join: 'and' | 'or' = 'and'
+  ) =>
     extendOperator(
       ((left: SQLWrapper, right: unknown) =>
         right === undefined ? undefined : native[operator](left, right)) as NativeBinaryOperator,
-      objectOperator(operator)
+      objectOperator(operator, join)
     );
 
   type OptionalNative<T extends (...args: never[]) => SQL> = T &
@@ -166,6 +169,36 @@ export function createConditions<TSchema extends Record<string, MsSqlTable>>(sch
       args.slice(1).some((value) => value === undefined)
         ? undefined
         : Reflect.apply(original, undefined, args)) as unknown as OptionalNative<T>;
+
+  const arrayOperator = <TOperator extends 'inArray' | 'notInArray'>(
+    operator: TOperator,
+    join: 'and' | 'or' = 'and'
+  ) => extendOperator(optionalOperator(native[operator]), objectOperator(operator, join));
+
+  const patternOperator = <TOperator extends 'like' | 'notLike' | 'ilike' | 'notIlike'>(
+    operator: TOperator,
+    join: 'and' | 'or' = 'and'
+  ) => {
+    const direct = operator === 'ilike' || operator === 'notIlike'
+      ? (column: SQLWrapper, value: string | SQLWrapper) => insensitivePattern(column, value, operator === 'notIlike')
+      : native[operator];
+    return extendOperator(optionalOperator(direct), objectOperator(operator, join));
+  };
+
+  const rangeOperator = <TOperator extends 'between' | 'notBetween'>(
+    operator: TOperator,
+    join: 'and' | 'or' = 'and'
+  ) => {
+    const direct = optionalOperator(native[operator]);
+    const withTuple = ((left: SQLWrapper, lower: unknown, ...upper: [value?: unknown]) => {
+      if (upper.length === 0 && Array.isArray(lower)) {
+        if (lower.length !== 2) throw new Error(`${operator}: expected two bounds.`);
+        return direct(left, lower[0], lower[1]);
+      }
+      return direct(left, lower, upper[0]);
+    }) as typeof direct & ((left: SQLWrapper, bounds: readonly [unknown, unknown] | undefined) => SQL | undefined);
+    return extendOperator(withTuple, objectOperator(operator, join));
+  };
 
   type NullOperator = {
     <T extends MsSqlTable>(table: T, name: MsSqlColumnName<T>): SQL;
@@ -186,6 +219,13 @@ export function createConditions<TSchema extends Record<string, MsSqlTable>>(sch
       }
       return native[join](...conditions);
     }) as NullOperator;
+
+  const orNullOperator = (operator: 'isNull' | 'isNotNull') =>
+    extendOperator(
+      (first: SQLWrapper, ...rest: SQLWrapper[]) =>
+        native.or(native[operator](first), ...rest.map(native[operator])),
+      nullOperator(operator, 'or')
+    );
 
   type GroupConditions<T extends MsSqlTable, TOperator extends 'and' | 'or'> = TOperator extends 'and'
     ? MsSqlAndConditions<T>
@@ -226,42 +266,36 @@ export function createConditions<TSchema extends Record<string, MsSqlTable>>(sch
   const conditions = {
     eq: binaryOperator('eq'),
     ne: binaryOperator('ne'),
-    orEq: objectOperator('eq', 'or'),
-    orNe: objectOperator('ne', 'or'),
+    orEq: binaryOperator('eq', 'or'),
+    orNe: binaryOperator('ne', 'or'),
     gt: binaryOperator('gt'),
     gte: binaryOperator('gte'),
     lt: binaryOperator('lt'),
     lte: binaryOperator('lte'),
-    inArray: extendOperator(optionalOperator(native.inArray), objectOperator('inArray')),
-    notInArray: extendOperator(optionalOperator(native.notInArray), objectOperator('notInArray')),
-    between: extendOperator(optionalOperator(native.between), objectOperator('between')),
-    notBetween: extendOperator(optionalOperator(native.notBetween), objectOperator('notBetween')),
-    like: extendOperator(optionalOperator(native.like), objectOperator('like')),
-    notLike: extendOperator(optionalOperator(native.notLike), objectOperator('notLike')),
-    ilike: extendOperator(
-      optionalOperator((column: SQLWrapper, pattern: string | SQLWrapper) => insensitivePattern(column, pattern)),
-      objectOperator('ilike')
-    ),
-    notIlike: extendOperator(
-      optionalOperator((column: SQLWrapper, pattern: string | SQLWrapper) => insensitivePattern(column, pattern, true)),
-      objectOperator('notIlike')
-    ),
+    inArray: arrayOperator('inArray'),
+    notInArray: arrayOperator('notInArray'),
+    between: rangeOperator('between'),
+    notBetween: rangeOperator('notBetween'),
+    like: patternOperator('like'),
+    notLike: patternOperator('notLike'),
+    ilike: patternOperator('ilike'),
+    notIlike: patternOperator('notIlike'),
     isNull: extendOperator(native.isNull, nullOperator('isNull')),
     isNotNull: extendOperator(native.isNotNull, nullOperator('isNotNull')),
-    orGt: objectOperator('gt', 'or'),
-    orGte: objectOperator('gte', 'or'),
-    orLt: objectOperator('lt', 'or'),
-    orLte: objectOperator('lte', 'or'),
-    orInArray: objectOperator('inArray', 'or'),
-    orNotInArray: objectOperator('notInArray', 'or'),
-    orBetween: objectOperator('between', 'or'),
-    orNotBetween: objectOperator('notBetween', 'or'),
-    orLike: objectOperator('like', 'or'),
-    orNotLike: objectOperator('notLike', 'or'),
-    orIlike: objectOperator('ilike', 'or'),
-    orNotIlike: objectOperator('notIlike', 'or'),
-    orIsNull: nullOperator('isNull', 'or'),
-    orIsNotNull: nullOperator('isNotNull', 'or'),
+    orGt: binaryOperator('gt', 'or'),
+    orGte: binaryOperator('gte', 'or'),
+    orLt: binaryOperator('lt', 'or'),
+    orLte: binaryOperator('lte', 'or'),
+    orInArray: arrayOperator('inArray', 'or'),
+    orNotInArray: arrayOperator('notInArray', 'or'),
+    orBetween: rangeOperator('between', 'or'),
+    orNotBetween: rangeOperator('notBetween', 'or'),
+    orLike: patternOperator('like', 'or'),
+    orNotLike: patternOperator('notLike', 'or'),
+    orIlike: patternOperator('ilike', 'or'),
+    orNotIlike: patternOperator('notIlike', 'or'),
+    orIsNull: orNullOperator('isNull'),
+    orIsNotNull: orNullOperator('isNotNull'),
     and: logicalOperator('and'),
     or: logicalOperator('or'),
   };
