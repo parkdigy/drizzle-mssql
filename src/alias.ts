@@ -10,7 +10,23 @@ type Abbreviation<S extends string, First extends boolean = true> = S extends `$
       : Abbreviation<Rest, false>
   : '';
 
+type AliasInput = string | readonly string[];
+type AliasNames<T extends AliasInput> = T extends readonly string[] ? T[number] : T;
+type AliasEntry<K extends string, Name> = Name extends string ? { table: K; name: Name } : never;
+
+type AliasEntries<TAliases extends Record<keyof TAliases, AliasInput>> = {
+  [K in keyof TAliases & string]: AliasEntry<K, AliasNames<TAliases[K]>>;
+}[keyof TAliases & string];
+
+type AliasTables<TSchema extends Record<string, MsSqlTable>, TAliases extends Record<keyof TAliases, AliasInput>> = {
+  [Entry in AliasEntries<TAliases> as Entry['name']]: MsSqlAliasTable<TSchema[Entry['table']], Entry['name']>;
+};
+
 export type MsSqlAliases<TSchema extends Record<string, MsSqlTable>> = {
+  <const TAliases extends Partial<Record<keyof TSchema & string, AliasInput>> & Record<keyof TAliases, AliasInput>>(
+    aliases: TAliases & Record<Exclude<keyof TAliases, keyof TSchema & string>, never>
+  ): AliasTables<TSchema, TAliases>;
+} & {
   [K in keyof TSchema & string]: {
     (alias?: Abbreviation<K>): MsSqlAliasTable<TSchema[K], Abbreviation<K>>;
     <TAlias extends string>(alias: TAlias): MsSqlAliasTable<TSchema[K], TAlias>;
@@ -36,9 +52,28 @@ export function createAlias<TSchema extends Record<string, MsSqlTable>>(schema: 
   /********************************************************************************************************************
    * alias
    * ******************************************************************************************************************/
-  const alias = Object.fromEntries(
-    (Object.keys(schema) as SchemaKey[]).map((tableName) => [tableName, createAlias(tableName)])
-  ) as unknown as MsSqlAliases<TSchema>;
+  const alias = (aliases: Record<string, AliasInput>) => {
+    const tables = new Map<string, MsSqlTable>();
+    for (const [tableName, input] of Object.entries(aliases)) {
+      if (!Object.hasOwn(schema, tableName)) throw new Error(`a: unknown table "${tableName}".`);
+      const names = Array.isArray(input) ? input : [input];
+      for (const name of names) {
+        if (typeof name !== 'string') throw new Error(`a: expected a string alias for table "${tableName}".`);
+        if (tables.has(name)) throw new Error(`a: duplicate alias "${name}".`);
+        tables.set(name, createAlias(tableName)(name));
+      }
+    }
+    return Object.fromEntries(tables);
+  };
 
-  return alias;
+  for (const tableName of Object.keys(schema) as SchemaKey[]) {
+    Object.defineProperty(alias, tableName, {
+      value: createAlias(tableName),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+
+  return alias as MsSqlAliases<TSchema>;
 }

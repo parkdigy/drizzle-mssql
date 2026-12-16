@@ -4,6 +4,43 @@ const users = mssqlTable('users', { id: int().notNull(), name: nvarchar({ length
 const db = drizzleMsSql({ url: '', schema: { users }, getTimestamp: () => new Date() });
 const u = db.a.users('u');
 
+test('여러 테이블의 별칭을 한 번에 만들고 별칭 이름으로 구조 분해한다', () => {
+  const posts = mssqlTable('posts', { userId: int('user_id'), title: nvarchar({ length: 100 }) });
+  const logs = mssqlTable('logs', { ownerId: int('owner_id') });
+  const db = drizzleMsSql({ url: '', schema: { users, posts, logs } });
+  const { u, p, l, l2 } = db.a({ users: 'u', posts: 'p', logs: ['l', 'l2'] });
+
+  const query = db
+    .select(u, { id: u.id, title: p.title })
+    .innerJoin(p, db.eq(u.id, p.userId))
+    .innerJoin(l, db.eq(u.id, l.ownerId))
+    .where(db.eq(u.id, 7));
+  expect(query.toSQL()).toEqual({
+    sql: 'select [u].[id], [p].[title] from [users] [u] inner join [posts] [p] on [u].[id] = [p].[user_id] inner join [logs] [l] on [u].[id] = [l].[owner_id] where [u].[id] = @par0',
+    params: [7],
+  });
+  expect(db.select(db.a.users(), ['id']).toSQL().sql).toBe('select [id] from [users] [u]');
+  expect(db.select(db.a.users('author'), ['id']).toSQL().sql).toBe('select [id] from [users] [author]');
+  expect(db.select(l2, ['ownerId']).toSQL().sql).toBe('select [owner_id] from [logs] [l2]');
+  expect(db.a({})).toEqual({});
+  expect(() => db.a({ users: 'u', posts: 'u' })).toThrow('a: duplicate alias "u".');
+
+  if (false) {
+    const userAlias: 'u' = u.id._.tableName;
+    const postAlias: 'p' = p.title._.tableName;
+    const logAlias: 'l' = l.ownerId._.tableName;
+    const secondLogAlias: 'l2' = l2.ownerId._.tableName;
+    void [userAlias, postAlias, logAlias, secondLogAlias];
+    const invalidTables = { users: 'u', missing: 'm' };
+    // @ts-expect-error 연결에 등록되지 않은 테이블은 지정할 수 없다.
+    db.a(invalidTables);
+    // @ts-expect-error 별칭은 문자열이어야 한다.
+    db.a({ users: undefined });
+    // @ts-expect-error 다른 테이블의 컬럼은 별칭 테이블에 포함되지 않는다.
+    void u.title;
+  }
+});
+
 test('연결 조건 함수는 SQL 표현식과 범위 튜플을 직접 사용한다', () => {
   const left = db.sql`${1}`;
   const right = db.sql`${2}`;

@@ -32,6 +32,8 @@ test.each(['../src/index', '../dist/index'])(
     const a = db.a.table199('a');
     db./*members*/s;
     db.a./*aliases*/table199;
+    const { first, last } = db.a({ table0: 'first', table199: 'last', /*batchAliasKeys*/ });
+    void [first.id, last./*batchAliasColumns*/id];
     // @ts-expect-error 자동완성용 미완성 컬럼명
     db.col(a, '/*col*/');
     // @ts-expect-error 자동완성 확인용 미완성 컬럼명
@@ -686,6 +688,8 @@ test.each(['../src/index', '../dist/index'])(
         directNext: ['id', 'name', 'extra0', 'extra199'],
         members: ['col', 'query', 'current', 'eq'],
         aliases: ['table0', 'table199'],
+        batchAliasKeys: ['table1', 'table198'],
+        batchAliasColumns: ['id', 'name', 'extra199'],
         addCompletion: ['name'],
         col: ['id', 'name'],
         nestedColumn: ['id', 'name', 'extra199'],
